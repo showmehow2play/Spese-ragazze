@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spese Rebecca & Clarissa - Supabase Cloud App</title>
+  
+  <!-- Tailwind CSS & Chart.js -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+  <!-- Supabase Official Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  
+  <!-- Local Config (Optional Hardcoded Keys) -->
+  <script src="config.js"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
+    .tab-active { border-bottom: 2px solid #0284c7; color: #0284c7; font-weight: 600; }
+    .badge-rebecca { background-color: #fdf2f8; color: #db2777; border: 1px solid #fbcfe8; }
+    .badge-clarissa { background-color: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; }
+    .badge-both { background-color: #f5f3ff; color: #7c3aed; border: 1px solid #ddd6fe; }
+    .badge-730 { background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ========================================== -->
+  <!-- LOGIN (Supabase Auth)                       -->
+  <!-- ========================================== -->
+  <div id="loginScreen" class="fixed inset-0 z-[100] bg-slate-50 flex items-center justify-center p-4">
+    <form onsubmit="doLogin(event)" class="bg-white rounded-3xl max-w-sm w-full p-8 shadow-2xl border border-slate-100 space-y-4">
+      <div class="text-center">
+        <div class="w-12 h-12 mx-auto rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white text-2xl shadow-md">🔒</div>
+        <h2 class="text-lg font-bold text-slate-900 mt-3">Spese Rebecca & Clarissa</h2>
+        <p class="text-xs text-slate-500">Accedi per vedere e modificare le spese</p>
+      </div>
+      <div>
+        <label for="loginEmail" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Email</label>
+        <input type="email" id="loginEmail" required autocomplete="username" class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+      </div>
+      <div>
+        <label for="loginPassword" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Password</label>
+        <input type="password" id="loginPassword" required autocomplete="current-password" class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+      </div>
+      <div id="loginError" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+      <div id="loginInfo" class="hidden text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2"></div>
+      <button type="submit" id="btnLogin" class="w-full py-2.5 text-sm font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-sm transition">Accedi</button>
+      <div class="text-center">
+        <button type="button" onclick="forgotPassword()" class="text-xs font-semibold text-sky-700 hover:text-sky-900 underline">Password dimenticata? / Primo accesso</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- SCELTA PASSWORD (link di invito / reset)    -->
+  <!-- ========================================== -->
+  <div id="setPasswordScreen" class="hidden fixed inset-0 z-[100] bg-slate-50 flex items-center justify-center p-4">
+    <form onsubmit="doSetPassword(event)" class="bg-white rounded-3xl max-w-sm w-full p-8 shadow-2xl border border-slate-100 space-y-4">
+      <div class="text-center">
+        <div class="w-12 h-12 mx-auto rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white text-2xl shadow-md">🔑</div>
+        <h2 class="text-lg font-bold text-slate-900 mt-3">Scegli la tua password</h2>
+        <p class="text-xs text-slate-500">Almeno 8 caratteri. La userai per i prossimi accessi.</p>
+      </div>
+      <div>
+        <label for="newPassword" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Nuova password</label>
+        <input type="password" id="newPassword" required minlength="8" autocomplete="new-password" class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+      </div>
+      <div>
+        <label for="newPassword2" class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Ripeti la password</label>
+        <input type="password" id="newPassword2" required minlength="8" autocomplete="new-password" class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+      </div>
+      <div id="setPwError" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+      <button type="submit" id="btnSetPassword" class="w-full py-2.5 text-sm font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-sm transition">Salva password e accedi</button>
+    </form>
+  </div>
+
+  <!-- Top Cloud Status Banner -->
+  <div id="cloudStatusBar" class="bg-slate-900 text-white text-xs px-4 py-2 border-b border-slate-800 transition-colors">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div class="flex items-center space-x-2">
+        <span id="cloudStatusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <span id="cloudStatusText" class="font-medium">🟢 <strong>Connesso a Supabase Cloud</strong> (<span class="text-sky-300 font-mono">https://qyifuceuhjmapreokngm.supabase.co</span>)</span>
+      </div>
+      <div class="flex items-center space-x-3">
+        <button onclick="openCloudModal()" class="text-sky-300 hover:text-white flex items-center gap-1 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-md border border-slate-700 transition font-medium">
+          <span>⚙️ Impostazioni Supabase</span>
+        </button>
+        <span id="cloudProjectBadge" class="text-emerald-400 font-bold bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800 text-[11px]">
+          Cloud Live 🟢
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between items-center h-16">
+        
+        <!-- Logo & Title -->
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold text-slate-900 leading-tight">Spese Rebecca & Clarissa</h1>
+            <p class="text-xs text-slate-500 font-medium">Database Supabase Cloud • Gestione 50% • Archivio 730</p>
+          </div>
+        </div>
+
+        <!-- User Selector & Actions -->
+        <div class="flex items-center space-x-3 sm:space-x-4">
+          <div class="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs">
+            <span class="hidden sm:inline font-medium text-slate-500 px-2">Accesso come:</span>
+            <button id="btnUserDavide" onclick="switchUser('Davide')" class="px-2.5 py-1 font-semibold rounded-md bg-white text-sky-700 shadow-sm">
+              👨 Davide
+            </button>
+            <button id="btnUserMichela" onclick="switchUser('Michela')" class="px-2.5 py-1 font-medium text-slate-600 hover:text-slate-900 rounded-md">
+              👩 Michela
+            </button>
+          </div>
+
+          <button onclick="doLogout()" title="Esci" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition">
+            <span id="loggedUserEmail" class="hidden md:inline font-mono text-[11px] text-slate-500 max-w-[140px] truncate"></span>
+            <span>Esci</span>
+          </button>
+
+          <button onclick="openModal()" class="inline-flex items-center px-3.5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-sm transition">
+            <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+            </svg>
+            <span class="hidden sm:inline">+ Nuova Spesa</span>
+            <span class="sm:hidden">+ Spesa</span>
+          </button>
+        </div>
+
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex space-x-6 sm:space-x-8 -mb-px overflow-x-auto">
+        <button onclick="switchTab('dashboard')" id="tab-dashboard" class="py-3 px-1 text-sm tab-active transition whitespace-nowrap">
+          📅 Dashboard Mese
+        </button>
+        <button onclick="switchTab('report')" id="tab-report" class="py-3 px-1 text-sm text-slate-500 hover:text-slate-800 transition whitespace-nowrap">
+          📊 Reportistica & Grafici
+        </button>
+        <button onclick="switchTab('archivio')" id="tab-archivio" class="py-3 px-1 text-sm text-slate-500 hover:text-slate-800 transition whitespace-nowrap">
+          🗂️ Storico Fogli (490 Spese)
+        </button>
+        <button onclick="switchTab('info')" id="tab-info" class="py-3 px-1 text-sm text-slate-500 hover:text-slate-800 transition whitespace-nowrap">
+          📖 Manuale Utente
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ========================================== -->
+    <!-- TAB 1: DASHBOARD MENSILE                   -->
+    <!-- ========================================== -->
+    <div id="view-dashboard" class="space-y-6">
+
+      <!-- Month Selector Header -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+        <div class="flex items-center space-x-3">
+          <button onclick="stepMonth(-1)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition" title="Mese precedente">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          
+          <select id="monthSelectDropdown" onchange="onMonthSelectChange(this.value)" class="text-base sm:text-lg font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-sky-500 outline-none">
+            <!-- Populated via JS -->
+          </select>
+
+          <button onclick="stepMonth(1)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition" title="Mese successivo">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <div class="flex items-center space-x-3">
+          <span id="settledStatusBadge" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            ⏳ In corso (Non saldato)
+          </span>
+          <button onclick="toggleMonthSettled()" id="btnSettled" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition">
+            ✓ Segna come Saldato
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Totale Spese -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Totale Spese Mese</span>
+            <span class="p-2 rounded-xl bg-slate-100 text-slate-600 text-sm">💶</span>
+          </div>
+          <div class="mt-2 flex items-baseline">
+            <span id="kpiTotal" class="text-3xl font-extrabold text-slate-900">€ 0,00</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-500">Quota 50% per genitore: <strong id="kpiHalf" class="text-slate-700">€ 0,00</strong></p>
+        </div>
+
+        <!-- Anticipato da Michela -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-bold uppercase tracking-wider text-rose-500">Anticipato da Michela</span>
+            <span class="p-2 rounded-xl bg-rose-50 text-rose-600 text-sm">👩</span>
+          </div>
+          <div class="mt-2 flex items-baseline">
+            <span id="kpiMichela" class="text-3xl font-extrabold text-slate-900">€ 0,00</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-500"><span id="countMichela">0</span> spese registrate</p>
+        </div>
+
+        <!-- Anticipato da Davide -->
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <div class="flex justify-between items-start">
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-600">Anticipato da Davide</span>
+            <span class="p-2 rounded-xl bg-sky-50 text-sky-600 text-sm">👨</span>
+          </div>
+          <div class="mt-2 flex items-baseline">
+            <span id="kpiDavide" class="text-3xl font-extrabold text-slate-900">€ 0,00</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-500"><span id="countDavide">0</span> spese registrate</p>
+        </div>
+      </div>
+
+      <!-- Bilanciamento & Conguaglio Hero Card -->
+      <div id="balanceCard" class="bg-gradient-to-r from-sky-600 to-indigo-700 rounded-2xl p-6 text-white shadow-lg shadow-sky-500/10">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/20 text-white backdrop-blur-sm mb-2">
+              ⚖️ Calcolo Automatico Saldo al 50%
+            </div>
+            <h3 id="balanceTitle" class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              Calcolo saldo in corso...
+            </h3>
+            <p id="balanceExplanation" class="text-sm text-sky-100 mt-1">
+              Inserisci o consulta le spese del mese per verificare la quota di conguaglio.
+            </p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button onclick="copyPaymentDetails()" class="px-4 py-2.5 bg-white text-sky-700 text-xs sm:text-sm font-bold rounded-xl shadow-sm hover:bg-sky-50 transition flex items-center gap-1.5">
+              <span>💳 Copia Dati Saldo</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Expenses Table Card -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        
+        <!-- Table Header & Filters -->
+        <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center space-x-2">
+            <h3 class="font-bold text-slate-900">Dettaglio Spese del Mese</h3>
+            <span id="totalItemsBadge" class="px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600">0 voci</span>
+          </div>
+
+          <!-- Quick Filters -->
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex bg-slate-100 p-1 rounded-lg text-xs font-medium">
+              <button onclick="setChildFilter('all')" id="flt-all" class="px-2.5 py-1 rounded-md bg-white text-slate-800 shadow-sm">Tutte</button>
+              <button onclick="setChildFilter('Rebecca')" id="flt-rebecca" class="px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800">Rebecca</button>
+              <button onclick="setChildFilter('Clarissa')" id="flt-clarissa" class="px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800">Clarissa</button>
+            </div>
+
+            <button onclick="toggle730Filter()" id="flt-730" class="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center gap-1">
+              <span>📋 Solo 730</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Table List -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm text-slate-600">
+            <thead class="bg-slate-50/75 text-xs uppercase font-semibold text-slate-500 border-b border-slate-100">
+              <tr>
+                <th class="py-3 px-4">Data</th>
+                <th class="py-3 px-4">Descrizione</th>
+                <th class="py-3 px-4">Beneficiaria</th>
+                <th class="py-3 px-4">Tipologia</th>
+                <th class="py-3 px-4">Pagato da</th>
+                <th class="py-3 px-4 text-center">Fiscale 730</th>
+                <th class="py-3 px-4 text-right">Importo</th>
+                <th class="py-3 px-4 text-center">Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="expenseTableBody" class="divide-y divide-slate-100">
+              <tr><td colspan="8" class="text-center py-8 text-slate-400">Caricamento spese da Supabase...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 2: REPORTISTICA & GRAFICO A TORTA      -->
+    <!-- ========================================== -->
+    <div id="view-report" class="space-y-6 hidden">
+      
+      <!-- Report Scope / Depth Selector Bar -->
+      <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">Reportistica & Grafico a Torta Spese</h2>
+          <p class="text-xs text-slate-500">Seleziona la profondità temporale del recap (dall'inizio dello storico o per anno/semestre)</p>
+        </div>
+
+        <!-- Scope / Depth Control -->
+        <div class="flex flex-wrap items-center gap-3">
+          
+          <!-- Depth Selector -->
+          <div class="flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+            <button onclick="setReportScope('all')" id="scope-btn-all" class="px-3 py-1.5 rounded-lg bg-white text-sky-700 shadow-sm transition">
+              🌐 Dall'inizio (2018–2026)
+            </button>
+            <button onclick="setReportScope('year')" id="scope-btn-year" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              📅 Annuale
+            </button>
+            <button onclick="setReportScope('semester')" id="scope-btn-sem" class="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">
+              🗓️ Semestrale
+            </button>
+          </div>
+
+          <!-- Secondary Filter Selectors -->
+          <div id="reportYearContainer" class="hidden">
+            <select id="reportYearSelect" onchange="renderReportTab()" class="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800">
+              <option value="2026" selected>Anno 2026</option>
+              <option value="2025">Anno 2025</option>
+              <option value="2024">Anno 2024</option>
+              <option value="2023">Anno 2023</option>
+              <option value="2022">Anno 2022</option>
+              <option value="2021">Anno 2021</option>
+              <option value="2020">Anno 2020</option>
+              <option value="2019">Anno 2019</option>
+              <option value="2018">Anno 2018</option>
+            </select>
+          </div>
+
+          <div id="reportPeriodContainer" class="hidden">
+            <select id="reportPeriodSelect" onchange="renderReportTab()" class="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800">
+              <option value="s1" selected>1° Semestre (Gen - Giu)</option>
+              <option value="s2">2° Semestre (Lug - Dic)</option>
+            </select>
+          </div>
+
+          <button onclick="exportCSVReport()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800 text-white hover:bg-slate-900 transition flex items-center gap-1.5 shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            Esporta Tabella (CSV)
+          </button>
+        </div>
+      </div>
+
+      <!-- Period KPI Totals Summary -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Totale Spesa Periodo</span>
+          <div id="repGrandTotal" class="text-3xl font-extrabold text-slate-900 mt-1">€ 0,00</div>
+          <p class="text-xs text-slate-500 mt-1" id="repScopeLabel">Recap di tutte le spese dall'inizio</p>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <span class="text-xs font-bold uppercase tracking-wider text-pink-600">Spese Rebecca</span>
+          <div id="repRebeccaTotal" class="text-3xl font-extrabold text-pink-600 mt-1">€ 0,00</div>
+          <p class="text-xs text-slate-500 mt-1"><span id="repRebeccaPercent">50%</span> del totale selezionato</p>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+          <span class="text-xs font-bold uppercase tracking-wider text-blue-600">Spese Clarissa</span>
+          <div id="repClarissaTotal" class="text-3xl font-extrabold text-blue-600 mt-1">€ 0,00</div>
+          <p class="text-xs text-slate-500 mt-1"><span id="repClarissaPercent">50%</span> del totale selezionato</p>
+        </div>
+      </div>
+
+      <!-- GRAFICO A TORTA & RIPARTIZIONE CATEGORIE -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Interactive Pie Chart (Left Column) -->
+        <div class="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex justify-between items-center mb-3">
+              <h3 class="font-bold text-slate-900">🥧 Grafico a Torta Categorie</h3>
+              <span class="text-[11px] font-semibold bg-sky-50 text-sky-700 px-2.5 py-0.5 rounded-md">Interattivo</span>
+            </div>
+            <p class="text-xs text-slate-500 mb-4">Passa sopra le fette per vedere il dettaglio degli importi e le percentuali.</p>
+            
+            <div class="relative w-full aspect-square max-w-[280px] mx-auto flex items-center justify-center">
+              <canvas id="categoryPieChart"></canvas>
+            </div>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-slate-100 text-center text-xs text-slate-400">
+            Quote percentuali sul totale speso nel periodo
+          </div>
+        </div>
+
+        <!-- Category Progress Bars & Distribution List (Right Column) -->
+        <div class="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex justify-between items-center mb-4">
+              <h3 class="font-bold text-slate-900">Dettaglio Importi per Tipologia</h3>
+              <span id="repTotalExpensesBadge" class="text-xs font-semibold px-2.5 py-1 bg-slate-100 rounded-full text-slate-700">Tot: € 0,00</span>
+            </div>
+
+            <div class="space-y-4" id="categoryBarsContainer">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <!-- Daughter Split Progress Bar -->
+          <div class="mt-6 pt-5 border-t border-slate-100">
+            <div class="flex justify-between text-xs font-bold mb-1.5">
+              <span class="text-pink-600">👧 Rebecca (<span id="barRebText">50%</span>)</span>
+              <span class="text-blue-600">👧 Clarissa (<span id="barClaText">50%</span>)</span>
+            </div>
+            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex">
+              <div id="repRebeccaBar" class="bg-pink-500 h-full transition-all" style="width: 50%"></div>
+              <div id="repClarissaBar" class="bg-blue-500 h-full transition-all" style="width: 50%"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- 730 Tax Deduction Summary Box -->
+      <div class="bg-emerald-900 text-white rounded-2xl p-6 shadow-md relative overflow-hidden">
+        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div>
+            <div class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mb-2">
+              📋 Sezione Fiscale: Quadro E - Oneri Detraibili Modello 730
+            </div>
+            <h3 class="text-2xl font-black">Totale Spese Detraibili 730: <span id="rep730Total" class="text-emerald-300">€ 0,00</span></h3>
+            <p class="text-xs text-emerald-100/80 mt-1 max-w-xl">
+              Include spese sanitarie (dentista, visite), psicologa, certificazioni e attività sportive (limite €210 per ragazza).
+              Tutte le voci con fattura archiviata sono pronte per il commercialista o CAF.
+            </p>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <button onclick="alert('Generazione archivio fatture 730 per il commercialista in corso...')" class="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition">
+              <span>📥 Pacchetto Fiscale 730</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Breakdown Detrazioni -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-emerald-800/80">
+          <div class="bg-emerald-950/50 p-3 rounded-xl border border-emerald-800">
+            <span class="text-xs text-emerald-300 font-medium">🏥 Spese Sanitarie</span>
+            <div id="rep730Med" class="text-lg font-bold text-white mt-0.5">€ 0,00</div>
+            <span class="text-[10px] text-emerald-200/70">Dentista, psicologa, esami</span>
+          </div>
+          <div class="bg-emerald-950/50 p-3 rounded-xl border border-emerald-800">
+            <span class="text-xs text-emerald-300 font-medium">⛷️ Spese Sportive</span>
+            <div id="rep730Sport" class="text-lg font-bold text-white mt-0.5">€ 0,00</div>
+            <span class="text-[10px] text-emerald-200/70">Sci, tessere, corsi sport</span>
+          </div>
+          <div class="bg-emerald-950/50 p-3 rounded-xl border border-emerald-800">
+            <span class="text-xs text-emerald-300 font-medium">📚 Scuola & Corsi</span>
+            <div id="rep730School" class="text-lg font-bold text-white mt-0.5">€ 0,00</div>
+            <span class="text-[10px] text-emerald-200/70">Rette, corsi lingua, gite</span>
+          </div>
+          <div class="bg-emerald-950/50 p-3 rounded-xl border border-emerald-800">
+            <span class="text-xs text-emerald-300 font-medium">🚌 Trasporti Pubblici</span>
+            <div id="rep730Transit" class="text-lg font-bold text-white mt-0.5">€ 0,00</div>
+            <span class="text-[10px] text-emerald-200/70">Abbonamenti GTT/bus</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 3: STORICO ANNI PREGRESSI              -->
+    <!-- ========================================== -->
+    <div id="view-archivio" class="space-y-6 hidden">
+      <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Archivio Fogli Excel Storici (2018 – 2026)</h2>
+            <p class="text-sm text-slate-500 mt-0.5">Database con tutti i 91 fogli storici migrati automaticamente dal file Excel.</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span id="historyStatsBadge" class="px-3 py-1 bg-sky-50 text-sky-800 text-xs font-bold rounded-lg border border-sky-100">
+              490 spese caricate
+            </span>
+          </div>
+        </div>
+        
+        <div class="mt-6">
+          <input type="text" id="historySearchInput" oninput="filterHistoryTable(this.value)" placeholder="🔍 Cerca nelle spese storiche (es. dentista, skipass, accademia, gtt, psicologa...)" class="w-full py-2.5 px-4 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500 outline-none">
+        </div>
+
+        <div class="mt-4 overflow-x-auto">
+          <table class="w-full text-left text-sm text-slate-600">
+            <thead class="bg-slate-50/75 text-xs uppercase font-semibold text-slate-500 border-b border-slate-100">
+              <tr>
+                <th class="py-3 px-4">Data / Mese</th>
+                <th class="py-3 px-4">Descrizione</th>
+                <th class="py-3 px-4">Beneficiaria</th>
+                <th class="py-3 px-4">Categoria</th>
+                <th class="py-3 px-4">Pagato da</th>
+                <th class="py-3 px-4 text-center">Fiscale 730</th>
+                <th class="py-3 px-4 text-right">Importo</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody" class="divide-y divide-slate-100">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 4: MANUALE UTENTE (UNICO DOCUMENTO)     -->
+    <!-- ========================================== -->
+    <div id="view-info" class="space-y-6 hidden">
+      <div class="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-sm max-w-4xl mx-auto space-y-8">
+        
+        <!-- Header Manuale -->
+        <div class="border-b border-slate-200 pb-6">
+          <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-100 mb-3">
+            📖 Manuale Ufficiale di Utilizzo
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-black text-slate-900 leading-tight">Manuale Utente: Web App Spese Rebecca & Clarissa</h2>
+          <p class="text-sm text-slate-500 mt-2">Guida pratica per Davide e Michela sulla gestione delle spese condivise al 50%, conguaglio automatico e modello 730 su Supabase.</p>
+        </div>
+
+        <!-- Sezione 1: Introduzione -->
+        <section class="space-y-3">
+          <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-sm font-black">1</span>
+            Principi di Base & Filosofia dell'App
+          </h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            L'applicazione è collegata a **Supabase Cloud** e sostituisce il precedente foglio Excel con oltre 90 schede mensili.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+            <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+              <span class="text-lg">➕</span>
+              <h4 class="font-bold text-xs text-slate-900 mt-1">Niente Numeri Negativi</h4>
+              <p class="text-xs text-slate-500 mt-1">Tutte le spese si inseriscono con importo positivo, indicando semplicemente chi ha pagato.</p>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+              <span class="text-lg">⚖️</span>
+              <h4 class="font-bold text-xs text-slate-900 mt-1">Conguaglio 50% Reale</h4>
+              <p class="text-xs text-slate-500 mt-1">Il saldo indica chiaramente chi deve dare quanto all'altro genitore.</p>
+            </div>
+            <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+              <span class="text-lg">📋</span>
+              <h4 class="font-bold text-xs text-slate-900 mt-1">Archivio Fiscale 730</h4>
+              <p class="text-xs text-slate-500 mt-1">Spunta per spese sanitarie e sportive con allegati pronti per il CAF.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Sezione 2: Profilo e Inserimento -->
+        <section class="space-y-3">
+          <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-sm font-black">2</span>
+            Come Inserire una Nuova Spesa
+          </h3>
+          <ol class="list-decimal list-inside text-sm text-slate-600 space-y-2 leading-relaxed pl-1">
+            <li>Clicca sul pulsante blu <strong>+ Nuova Spesa</strong> in alto a destra.</li>
+            <li>Inserisci l'<strong>Importo (€)</strong>.</li>
+            <li>Seleziona <strong>Chi ha pagato</strong> (👨 <em>Davide</em> o 👩 <em>Michela</em>).</li>
+            <li>Seleziona la <strong>Beneficiaria</strong> (👧 <em>Rebecca</em>, 👧 <em>Clarissa</em> o 👧👧 <em>Entrambe 50/50</em>).</li>
+            <li>Seleziona la <strong>Tipologia</strong> (Sanitaria, Istruzione, Sport, Trasporti, Casa, Altro).</li>
+            <li>Inserisci una breve <strong>Descrizione</strong> e la <strong>Data</strong>.</li>
+            <li><strong>Se detraibile nel 730:</strong> spunta la casella <em>«Spesa Detraibile nel Modello 730»</em>, indica l'intestatario e allega la foto dello scontrino o il PDF della fattura.</li>
+            <li>Clicca su <strong>💾 Salva Spesa</strong>: viene sincronizzata istantaneamente in cloud su Supabase.</li>
+          </ol>
+        </section>
+
+        <!-- Sezione 3: Calcolo Saldo -->
+        <section class="space-y-3">
+          <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-sm font-black">3</span>
+            Logica di Calcolo del Conguaglio Mensile
+          </h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Per ogni mese, la quota di conguaglio è calcolata con precisione:
+          </p>
+          <div class="p-4 bg-sky-50 rounded-2xl border border-sky-100 text-xs text-sky-950 space-y-1.5 font-medium">
+            <p>• <strong>Totale Spese:</strong> Anticipato da Michela + Anticipato da Davide</p>
+            <p>• <strong>Quota 50% Ciascuno:</strong> Totale Spese ÷ 2</p>
+            <p>• <strong>Saldo Dovuto:</strong> (Anticipato Michela - Anticipato Davide) ÷ 2</p>
+          </div>
+          <p class="text-xs text-slate-500">
+            Una volta effettuato il bonifico o pagamento, clicca su <strong>✓ Segna come Saldato</strong> per archiviare il mese su Supabase.
+          </p>
+        </section>
+
+        <!-- Sezione 4: Reportistica e Grafico a Torta -->
+        <section class="space-y-3">
+          <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center text-sm font-black">4</span>
+            Reportistica & Grafico a Torta
+          </h3>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Nella scheda <strong>📊 Reportistica & Grafici</strong> puoi analizzare la distribuzione delle spese scegliendo la profondità:
+          </p>
+          <ul class="list-disc list-inside text-sm text-slate-600 space-y-1.5 pl-1">
+            <li><strong>🌐 Dall'inizio (2018–2026):</strong> Visualizza il totale complessivo di tutti gli 8 anni con il grafico a torta per tipologia.</li>
+            <li><strong>📅 Annuale:</strong> Seleziona un anno specifico (es. 2026, 2025, 2024...) per analizzare il bilancio annuale.</li>
+            <li><strong>🗓️ Semestrale:</strong> Confronta il 1° Semestre (Gennaio-Giugno) con il 2° Semestre (Luglio-Dicembre).</li>
+            <li><strong>📥 Esportazione CSV:</strong> Scarica l'elenco filtrato per aprirlo su Excel o Numbers.</li>
+          </ul>
+        </section>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ========================================== -->
+  <!-- MODAL: INSERIMENTO NUOVA SPESA             -->
+  <!-- ========================================== -->
+  <div id="expenseModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 transform transition-all">
+      
+      <div class="flex justify-between items-center pb-4 border-b border-slate-100">
+        <h3 class="text-lg font-bold text-slate-900">➕ Inserisci Nuova Spesa</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="newExpenseForm" onsubmit="handleSaveExpense(event)" class="space-y-4 mt-4">
+        
+        <!-- Importo Grande -->
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Importo (€)</label>
+          <div class="relative">
+            <span class="absolute left-3.5 top-3 text-lg font-bold text-slate-400">€</span>
+            <input type="number" step="0.01" min="0.10" id="formAmount" required placeholder="0.00" class="w-full pl-9 pr-4 py-2.5 text-xl font-extrabold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500 focus:bg-white outline-none">
+          </div>
+        </div>
+
+        <!-- Chi ha pagato (Toggle Davide / Michela) -->
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Chi ha pagato?</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex items-center justify-center p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100 has-[:checked]:border-sky-500 has-[:checked]:bg-sky-50 has-[:checked]:text-sky-800">
+              <input type="radio" name="formPayer" value="Davide" class="hidden" checked>
+              <span class="text-sm font-bold">👨 Davide</span>
+            </label>
+            <label class="flex items-center justify-center p-3 rounded-xl border border-slate-200 bg-slate-50 cursor-pointer hover:bg-slate-100 has-[:checked]:border-rose-500 has-[:checked]:bg-rose-50 has-[:checked]:text-rose-800">
+              <input type="radio" name="formPayer" value="Michela" class="hidden">
+              <span class="text-sm font-bold">👩 Michela</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Beneficiaria & Categoria -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Beneficiaria</label>
+            <select id="formChild" class="w-full py-2.5 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+              <option value="Rebecca">👧 Rebecca</option>
+              <option value="Clarissa">👧 Clarissa</option>
+              <option value="Entrambe">👧👧 Entrambe (50/50)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Tipologia / Categoria</label>
+            <select id="formCategory" class="w-full py-2.5 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+              <option value="Sanitaria">🏥 Sanitaria / Medica</option>
+              <option value="Istruzione">📚 Scuola & Istruzione</option>
+              <option value="Sport">⛷️ Sport & Tempo Libero</option>
+              <option value="Trasporti">🚌 Trasporti & Viaggi</option>
+              <option value="Casa">🏠 Utenze & Spese Casa</option>
+              <option value="Altro">🛍️ Altro / Varie</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Descrizione -->
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Descrizione Spesa</label>
+          <input type="text" id="formDesc" required placeholder="Es. Dentista controllo, Prima rata accademia, Skipass..." class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+        </div>
+
+        <!-- Data -->
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Data Spesa</label>
+          <input type="date" id="formDate" required class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+        </div>
+
+        <!-- BOX SEZIONE FISCALE 730 & FATTURA -->
+        <div class="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-2xl space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center space-x-2 cursor-pointer">
+              <input type="checkbox" id="formIs730" onchange="toggle730FormFields()" class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300">
+              <span class="text-xs font-bold text-emerald-900">📋 Spesa Detraibile nel Modello 730</span>
+            </label>
+            <span class="text-[10px] font-semibold bg-emerald-200/60 text-emerald-800 px-2 py-0.5 rounded-md">Fiscale</span>
+          </div>
+
+          <div id="section730Details" class="hidden space-y-2 pt-2 border-t border-emerald-200/60">
+            <div>
+              <label class="block text-[11px] font-semibold text-emerald-900 mb-1">Intestatario del Documento / Fattura:</label>
+              <select id="formInvoiceHolder" class="w-full py-1.5 px-2 text-xs bg-white border border-emerald-300 rounded-lg text-emerald-950 font-medium">
+                <option value="Rebecca">Rebecca (Codice Fiscale a carico)</option>
+                <option value="Clarissa">Clarissa (Codice Fiscale a carico)</option>
+                <option value="Davide">Davide (Genitore)</option>
+                <option value="Michela">Michela (Genitore)</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold text-emerald-900 mb-1">Allega Fattura / Ricevuta (PDF o Foto):</label>
+              <div class="flex items-center space-x-2">
+                <input type="file" id="formReceiptFile" accept=".pdf,image/*" class="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-800">
+            Annulla
+          </button>
+          <button type="submit" id="btnSubmitExpense" class="px-5 py-2 text-sm font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-sm transition">
+            💾 Salva Spesa su Supabase
+          </button>
+        </div>
+
+      </form>
+
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: CONFIGURAZIONE SUPABASE CLOUD       -->
+  <!-- ========================================== -->
+  <div id="cloudModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 transform transition-all">
+      <div class="flex justify-between items-center pb-3 border-b border-slate-100">
+        <h3 class="text-lg font-bold text-slate-900">⚡ Configura Supabase Cloud</h3>
+        <button onclick="closeCloudModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="space-y-4 mt-4">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          L'applicazione è collegata <strong>sempre e solo a Supabase Cloud</strong>. Inserisci le tue credenziali per sincronizzare spese, fatture e conguagli in tempo reale.
+        </p>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Supabase Project URL</label>
+          <input type="text" id="supabaseUrlInput" placeholder="https://xyzcompany.supabase.co" class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Supabase Anon Public Key</label>
+          <input type="password" id="supabaseKeyInput" placeholder="eyJ..." class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+        </div>
+
+        <div class="p-3 bg-sky-50 rounded-xl border border-sky-100 text-xs text-sky-900 space-y-1">
+          <p>💡 <strong>Dove trovi le chiavi:</strong></p>
+          <p>Accedi a <a href="https://supabase.com/dashboard" target="_blank" class="underline font-bold">supabase.com</a> ➔ <em>Project Settings</em> ➔ <em>API</em> ➔ Copia <strong>Project URL</strong> e <strong>anon public key</strong>.</p>
+        </div>
+
+        <div class="flex items-center justify-between pt-3 border-t border-slate-100">
+          <button type="button" onclick="testAndSaveSupabase()" class="px-5 py-2 text-sm font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-xl shadow-sm transition">
+            💾 Connetti & Salva
+          </button>
+          <button type="button" onclick="closeCloudModal()" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:text-slate-800">
+            Chiudi
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-slate-200 py-4 mt-auto">
+    <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-400">
+      Applicazione Spese Rebecca & Clarissa • Cloud Supabase • Davide Rosa & Michela
+    </div>
+  </footer>
+
+  <!-- Application Logic & Supabase Integration -->
+  <script>
+    // Global Supabase Client Instance
+    let sbClient = null;
+    let isSupabaseConnected = false;
+
+    // State
+    let activeUser = 'Davide';
+    let appMonths = [];
+    let appExpenses = [];
+    
+    let currentMonth = new Date().toISOString().slice(0, 7);
+    let currentChildFilter = 'all';
+    let only730Filter = false;
+    let currentReportScope = 'all';
+    let pieChartInstance = null;
+
+    // I dati vivono solo su Supabase: nessuna copia nel browser dopo il logout
+    function saveState() {}
+
+    // Default Supabase Cloud Credentials
+    const DEFAULT_SUPABASE_URL = "https://qyifuceuhjmapreokngm.supabase.co";
+    const DEFAULT_SUPABASE_KEY = ""; // la chiave arriva da config.js (non va committata nel repository)
+
+    function getSupabaseCreds() {
+      const configUrl = (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.url) ? window.SUPABASE_CONFIG.url.trim() : '';
+      const configKey = (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.anonKey) ? window.SUPABASE_CONFIG.anonKey.trim() : '';
+      return {
+        url: localStorage.getItem('supabase_url') || configUrl || DEFAULT_SUPABASE_URL,
+        key: localStorage.getItem('supabase_key') || configKey || DEFAULT_SUPABASE_KEY
+      };
+    }
+
+    function setCloudStatus(ok, html) {
+      document.getElementById('cloudStatusDot').className = 'w-2.5 h-2.5 rounded-full ' + (ok ? 'bg-emerald-400' : 'bg-rose-400');
+      document.getElementById('cloudStatusText').innerHTML = html;
+      document.getElementById('cloudProjectBadge').classList.toggle('hidden', !ok);
+    }
+
+    function showLogin(msg) {
+      document.getElementById('setPasswordScreen').classList.add('hidden');
+      document.getElementById('loginScreen').classList.remove('hidden');
+      const err = document.getElementById('loginError');
+      err.innerText = msg || '';
+      err.classList.toggle('hidden', !msg);
+      document.getElementById('loginInfo').classList.add('hidden');
+    }
+
+    // Link di invito / reset password: Supabase aggiunge #access_token=...&type=invite|recovery all'URL.
+    // Va letto prima che il client lo consumi (lo script gira prima di initSupabase()).
+    const urlHashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    let needsPasswordSetup = ['invite', 'recovery'].includes(urlHashParams.get('type'));
+    const urlAuthError = urlHashParams.get('error_description');
+
+    function showSetPassword() {
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('setPasswordScreen').classList.remove('hidden');
+    }
+
+    // "Password dimenticata?" e primo accesso: invia un'email con il link per scegliere la password
+    async function forgotPassword() {
+      const email = document.getElementById('loginEmail').value.trim();
+      if (!email) {
+        showLogin('Scrivi la tua email, poi clicca "Password dimenticata?".');
+        return;
+      }
+      try {
+        if (!sbClient) throw new Error('connessione a Supabase non disponibile');
+        const { error } = await sbClient.auth.resetPasswordForEmail(email, {
+          redirectTo: location.href.split('#')[0].split('?')[0]
+        });
+        if (error) throw error;
+        showLogin();
+        const info = document.getElementById('loginInfo');
+        info.innerText = 'Se l\'email è registrata, riceverai un link per scegliere la password. Controlla anche la posta indesiderata.';
+        info.classList.remove('hidden');
+      } catch (err) {
+        showLogin('Invio non riuscito: ' + err.message);
+      }
+    }
+
+    async function doSetPassword(event) {
+      event.preventDefault();
+      const err = document.getElementById('setPwError');
+      const btn = document.getElementById('btnSetPassword');
+      const p1 = document.getElementById('newPassword').value;
+      const p2 = document.getElementById('newPassword2').value;
+      const fail = msg => { err.innerText = msg; err.classList.remove('hidden'); };
+      err.classList.add('hidden');
+      if (p1.length < 8) return fail('La password deve avere almeno 8 caratteri.');
+      if (p1 !== p2) return fail('Le due password non coincidono.');
+
+      btn.disabled = true;
+      btn.innerText = 'Salvataggio...';
+      try {
+        const { error } = await sbClient.auth.updateUser({ password: p1 });
+        if (error) throw error;
+        needsPasswordSetup = false;
+        history.replaceState(null, '', location.pathname + location.search);
+        document.getElementById('newPassword').value = '';
+        document.getElementById('newPassword2').value = '';
+        const { data } = await sbClient.auth.getSession();
+        document.getElementById('setPasswordScreen').classList.add('hidden');
+        await onSignedIn(data.session);
+      } catch (e) {
+        fail('Impossibile salvare la password: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Salva password e accedi';
+      }
+    }
+
+    // Avvio: crea il client, ripristina la sessione salvata oppure mostra il login
+    async function initSupabase() {
+      // Elimina eventuali copie locali dei dati lasciate dalle versioni precedenti
+      localStorage.removeItem('we4u_months');
+      localStorage.removeItem('we4u_expenses');
+
+      const { url, key } = getSupabaseCreds();
+      if (typeof supabase === 'undefined') {
+        showLogin('Libreria Supabase non caricata: controlla la connessione internet.');
+        return;
+      }
+      if (!url || !key) {
+        showLogin('Chiave Supabase mancante: config.js non contiene anonKey (se hai pubblicato su GitHub, controlla il secret SUPABASE_ANON_KEY).');
+        return;
+      }
+
+      sbClient = supabase.createClient(url, key);
+      sbClient.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') { needsPasswordSetup = true; showSetPassword(); }
+        // Sessione scaduta o revocata: torna al login
+        if (event === 'SIGNED_OUT') location.reload();
+      });
+
+      const { data } = await sbClient.auth.getSession();
+      if (data && data.session) {
+        if (needsPasswordSetup) showSetPassword();
+        else await onSignedIn(data.session);
+      } else {
+        showLogin(urlAuthError ? 'Il link non è valido o è scaduto. Scrivi la tua email e clicca "Password dimenticata?" per riceverne uno nuovo.' : '');
+      }
+    }
+
+    async function doLogin(event) {
+      event.preventDefault();
+      const btn = document.getElementById('btnLogin');
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      btn.disabled = true;
+      btn.innerText = 'Accesso in corso...';
+      try {
+        if (!sbClient) throw new Error('connessione a Supabase non disponibile');
+        const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        document.getElementById('loginPassword').value = '';
+        await onSignedIn(data.session);
+      } catch (err) {
+        showLogin(/invalid login/i.test(err.message) ? 'Email o password non corrette.' : 'Accesso non riuscito: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Accedi';
+      }
+    }
+
+    async function onSignedIn(session) {
+      const email = session.user.email || '';
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('loggedUserEmail').innerText = email;
+      switchUser(/michela/i.test(email) ? 'Michela' : 'Davide');
+      isSupabaseConnected = true;
+      setCloudStatus(true, `🟢 <strong>Connesso a Supabase Cloud</strong> (<span class="text-sky-300 font-mono">${getSupabaseCreds().url}</span>)`);
+      await syncDataFromSupabase();
+    }
+
+    async function doLogout() {
+      try { await sbClient.auth.signOut(); } catch (e) { console.warn('Logout error:', e); }
+      location.reload();
+    }
+
+    async function syncDataFromSupabase() {
+      try {
+        const { data: sData, error: sErr } = await sbClient.from('monthly_settlements').select('*').order('month_year', { ascending: false });
+        if (sErr) throw sErr;
+        const { data: eData, error: eErr } = await sbClient.from('expenses').select('*').order('date', { ascending: false });
+        if (eErr) throw eErr;
+        appMonths = sData || [];
+        appExpenses = eData || [];
+      } catch (e) {
+        console.error('Sync error:', e);
+        setCloudStatus(false, `🔴 <strong>Errore lettura dati da Supabase:</strong> ${e.message || e}`);
+      }
+      if (appMonths.length > 0 && !appMonths.find(m => m.month_year === currentMonth)) {
+        currentMonth = appMonths[0].month_year;
+      }
+      initMonthDropdown();
+      loadMonthData(currentMonth);
+    }
+
+    function openCloudModal() {
+      document.getElementById('supabaseUrlInput').value = localStorage.getItem('supabase_url') || (window.SUPABASE_CONFIG?.url || '');
+      document.getElementById('supabaseKeyInput').value = localStorage.getItem('supabase_key') || (window.SUPABASE_CONFIG?.anonKey || '');
+      document.getElementById('cloudModal').classList.remove('hidden');
+    }
+
+    function closeCloudModal() {
+      document.getElementById('cloudModal').classList.add('hidden');
+    }
+
+    async function testAndSaveSupabase() {
+      const url = document.getElementById('supabaseUrlInput').value.trim().replace(/\/$/, "");
+      const key = document.getElementById('supabaseKeyInput').value.trim();
+
+      if (!url || !key) {
+        alert('Inserisci sia il Project URL che la Anon Key.');
+        return;
+      }
+
+      try {
+        const testClient = supabase.createClient(url, key);
+        const { data, error } = await testClient.from('categories').select('*').limit(1);
+        if (error && error.code !== 'PGRST116') throw error;
+
+        localStorage.setItem('supabase_url', url);
+        localStorage.setItem('supabase_key', key);
+        closeCloudModal();
+        alert('✅ Connessione a Supabase riuscita con successo!');
+        location.reload();
+      } catch (err) {
+        alert('Impossibile verificare la connessione a Supabase: ' + err.message + '\n\nAssicurati di aver eseguito lo script SQL per creare le tabelle.');
+      }
+    }
+
+    function formatCurrency(val) {
+      if (val === undefined || val === null) val = 0;
+      return '€ ' + val.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function formatMonthYear(my) {
+      if (!my) return '';
+      const [y, m] = my.split('-');
+      const monthNames = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+      return `${monthNames[parseInt(m, 10) - 1]} ${y}`;
+    }
+
+    function switchUser(user) {
+      activeUser = user;
+      document.getElementById('btnUserDavide').className = user === 'Davide' 
+        ? 'px-2.5 py-1 font-semibold rounded-md bg-white text-sky-700 shadow-sm' 
+        : 'px-2.5 py-1 font-medium text-slate-600 hover:text-slate-900 rounded-md';
+      document.getElementById('btnUserMichela').className = user === 'Michela' 
+        ? 'px-2.5 py-1 font-semibold rounded-md bg-white text-rose-700 shadow-sm' 
+        : 'px-2.5 py-1 font-medium text-slate-600 hover:text-slate-900 rounded-md';
+      
+      const payerRadio = document.querySelector(`input[name="formPayer"][value="${user}"]`);
+      if (payerRadio) payerRadio.checked = true;
+    }
+
+    function switchTab(tabId) {
+      ['dashboard', 'report', 'archivio', 'info'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabId);
+        const tabBtn = document.getElementById(`tab-${t}`);
+        if (t === tabId) {
+          tabBtn.className = 'py-3 px-1 text-sm tab-active transition whitespace-nowrap';
+        } else {
+          tabBtn.className = 'py-3 px-1 text-sm text-slate-500 hover:text-slate-800 transition whitespace-nowrap';
+        }
+      });
+      if (tabId === 'report') renderReportTab();
+      if (tabId === 'archivio') renderHistoryTable(appExpenses);
+    }
+
+    function toggle730FormFields() {
+      const isChecked = document.getElementById('formIs730').checked;
+      document.getElementById('section730Details').classList.toggle('hidden', !isChecked);
+    }
+
+    function openModal() {
+      document.getElementById('formDate').value = new Date().toISOString().split('T')[0];
+      const payerRadio = document.querySelector(`input[name="formPayer"][value="${activeUser}"]`);
+      if (payerRadio) payerRadio.checked = true;
+      document.getElementById('expenseModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('expenseModal').classList.add('hidden');
+      document.getElementById('newExpenseForm').reset();
+      document.getElementById('section730Details').classList.add('hidden');
+    }
+
+    function initMonthDropdown() {
+      const dropdown = document.getElementById('monthSelectDropdown');
+      dropdown.innerHTML = '';
+      appMonths.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.month_year;
+        opt.innerText = formatMonthYear(m.month_year);
+        dropdown.appendChild(opt);
+      });
+      if (appMonths.length > 0) dropdown.value = currentMonth;
+    }
+
+    function onMonthSelectChange(val) {
+      currentMonth = val;
+      loadMonthData(currentMonth);
+    }
+
+    function stepMonth(delta) {
+      const idx = appMonths.findIndex(m => m.month_year === currentMonth);
+      if (idx !== -1) {
+        const nextIdx = idx - delta;
+        if (nextIdx >= 0 && nextIdx < appMonths.length) {
+          currentMonth = appMonths[nextIdx].month_year;
+          document.getElementById('monthSelectDropdown').value = currentMonth;
+          loadMonthData(currentMonth);
+        }
+      }
+    }
+
+    async function recalculateAndUpsertSettlement(my) {
+      const monthExp = appExpenses.filter(e => e.month_year === my);
+      const totM = monthExp.filter(e => e.paid_by === 'Michela').reduce((s, e) => s + Number(e.amount), 0);
+      const totD = monthExp.filter(e => e.paid_by === 'Davide').reduce((s, e) => s + Number(e.amount), 0);
+      const tot = totM + totD;
+      const balance = (totM - totD) / 2.0;
+      const debtor = balance > 0 ? 'Davide' : (balance < 0 ? 'Michela' : 'Nessuno');
+
+      let sm = appMonths.find(m => m.month_year === my);
+      if (!sm) {
+        sm = { month_year: my, is_settled: 0, settled_at: null };
+        appMonths.unshift(sm);
+        appMonths.sort((a,b) => b.month_year.localeCompare(a.month_year));
+      }
+      sm.total_amount = tot;
+      sm.paid_by_michela = totM;
+      sm.paid_by_davide = totD;
+      sm.balance_amount = balance;
+      sm.debtor = debtor;
+
+      saveState();
+
+      if (sbClient) {
+        try {
+          await sbClient.from('monthly_settlements').upsert({
+            month_year: my,
+            total_amount: tot,
+            paid_by_michela: totM,
+            paid_by_davide: totD,
+            balance_amount: balance,
+            debtor: debtor,
+            is_settled: sm.is_settled || 0,
+            settled_at: sm.settled_at || null
+          });
+        } catch(e) {
+          console.warn('Settlement upsert error:', e);
+        }
+      }
+
+      return sm;
+    }
+
+    async function loadMonthData(my) {
+      const settlement = await recalculateAndUpsertSettlement(my);
+      const expenses = appExpenses.filter(e => e.month_year === my);
+
+      const tot = settlement.total_amount || 0;
+      const totM = settlement.paid_by_michela || 0;
+      const totD = settlement.paid_by_davide || 0;
+      const balance = settlement.balance_amount || 0;
+      const isSettled = settlement.is_settled === 1;
+
+      document.getElementById('kpiTotal').innerText = formatCurrency(tot);
+      document.getElementById('kpiHalf').innerText = formatCurrency(tot / 2.0);
+      document.getElementById('kpiMichela').innerText = formatCurrency(totM);
+      document.getElementById('kpiDavide').innerText = formatCurrency(totD);
+
+      const countM = expenses.filter(e => e.paid_by === 'Michela').length;
+      const countD = expenses.filter(e => e.paid_by === 'Davide').length;
+      document.getElementById('countMichela').innerText = countM;
+      document.getElementById('countDavide').innerText = countD;
+
+      // Settlement badge
+      const badge = document.getElementById('settledStatusBadge');
+      const btnSettled = document.getElementById('btnSettled');
+      if (isSettled) {
+        badge.className = 'inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200';
+        badge.innerText = `✓ Saldato (${settlement.settled_at ? String(settlement.settled_at).split('T')[0] : 'Archiviato'})`;
+        btnSettled.innerText = '↺ Riapri Mese';
+        btnSettled.className = 'px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 transition';
+      } else {
+        badge.className = 'inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200';
+        badge.innerText = '⏳ In corso (Non saldato)';
+        btnSettled.innerText = '✓ Segna come Saldato';
+        btnSettled.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition';
+      }
+
+      // Balance Hero Box
+      const balanceCard = document.getElementById('balanceCard');
+      const balanceTitle = document.getElementById('balanceTitle');
+      const balanceExp = document.getElementById('balanceExplanation');
+
+      if (balance > 0) {
+        balanceCard.className = "bg-gradient-to-r from-sky-600 to-indigo-700 rounded-2xl p-6 text-white shadow-lg shadow-sky-500/10";
+        balanceTitle.innerHTML = `👉 Davide deve dare a Michela: <span class="text-amber-300 font-black">${formatCurrency(balance)}</span>`;
+        balanceExp.innerText = `Spesa totale ${formatCurrency(tot)} ÷ 2 = ${formatCurrency(tot/2)} a testa. Davide ha anticipato ${formatCurrency(totD)}. Quota restante da saldare: ${formatCurrency(balance)}.`;
+      } else if (balance < 0) {
+        balanceCard.className = "bg-gradient-to-r from-rose-600 to-purple-700 rounded-2xl p-6 text-white shadow-lg shadow-rose-500/10";
+        balanceTitle.innerHTML = `👉 Michela deve dare a Davide: <span class="text-emerald-300 font-black">${formatCurrency(Math.abs(balance))}</span>`;
+        balanceExp.innerText = `Spesa totale ${formatCurrency(tot)} ÷ 2 = ${formatCurrency(tot/2)} a testa. Michela ha anticipato ${formatCurrency(totM)}. Quota restante da saldare: ${formatCurrency(Math.abs(balance))}.`;
+      } else {
+        balanceCard.className = "bg-gradient-to-r from-emerald-600 to-teal-700 rounded-2xl p-6 text-white shadow-lg";
+        balanceTitle.innerHTML = `✨ Saldo in Perfetto Pareggio! (€ 0,00)`;
+        balanceExp.innerText = `Entrambi avete anticipato esattamente ${formatCurrency(tot/2)}. Nessun conguaglio dovuto per questo mese.`;
+      }
+
+      renderExpenseTable(expenses);
+    }
+
+    function renderExpenseTable(expenses) {
+      const tbody = document.getElementById('expenseTableBody');
+      tbody.innerHTML = '';
+
+      const filtered = expenses.filter(e => {
+        if (currentChildFilter !== 'all' && e.child !== currentChildFilter && e.child !== 'Entrambe') return false;
+        if (only730Filter && e.is_tax_deductible !== 1) return false;
+        return true;
+      });
+
+      document.getElementById('totalItemsBadge').innerText = `${filtered.length} voci`;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center py-8 text-slate-400">Nessuna spesa trovata per questo mese.</td></tr>`;
+        return;
+      }
+
+      filtered.forEach(e => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50/80 transition";
+
+        let childBadge = '';
+        if (e.child === 'Rebecca') childBadge = `<span class="px-2 py-0.5 text-xs font-semibold rounded-md badge-rebecca">👧 Rebecca</span>`;
+        else if (e.child === 'Clarissa') childBadge = `<span class="px-2 py-0.5 text-xs font-semibold rounded-md badge-clarissa">👧 Clarissa</span>`;
+        else childBadge = `<span class="px-2 py-0.5 text-xs font-semibold rounded-md badge-both">👧👧 Entrambe</span>`;
+
+        let payerBadge = e.paid_by === 'Davide' 
+          ? `<span class="font-semibold text-sky-700">👨 Davide</span>` 
+          : `<span class="font-semibold text-rose-700">👩 Michela</span>`;
+
+        let tax730Badge = e.is_tax_deductible === 1 
+          ? `<div class="flex flex-col items-center"><span class="px-2 py-0.5 text-[11px] font-semibold rounded-md badge-730">✓ 730 Detraibile</span>${e.receipt_filename ? `<span class="text-[10px] text-sky-600 mt-0.5">📎 ${e.receipt_filename.slice(0,14)}...</span>` : ''}</div>` 
+          : `<span class="text-xs text-slate-300">—</span>`;
+
+        tr.innerHTML = `
+          <td class="py-3 px-4 text-xs font-medium text-slate-500 whitespace-nowrap">${e.date}</td>
+          <td class="py-3 px-4 font-semibold text-slate-900">${e.description}</td>
+          <td class="py-3 px-4">${childBadge}</td>
+          <td class="py-3 px-4 text-xs text-slate-600">${e.category}</td>
+          <td class="py-3 px-4">${payerBadge}</td>
+          <td class="py-3 px-4 text-center">${tax730Badge}</td>
+          <td class="py-3 px-4 text-right font-bold text-slate-900">${formatCurrency(Number(e.amount))}</td>
+          <td class="py-3 px-4 text-center">
+            <button onclick="deleteExpenseItem(${e.id})" class="text-slate-400 hover:text-rose-600 transition p-1" title="Elimina spesa">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function setChildFilter(child) {
+      currentChildFilter = child;
+      ['all', 'rebecca', 'clarissa'].forEach(c => {
+        const btn = document.getElementById(`flt-${c}`);
+        if (c === child.toLowerCase() || (child === 'all' && c === 'all')) {
+          btn.className = 'px-2.5 py-1 rounded-md bg-white text-slate-800 shadow-sm font-semibold';
+        } else {
+          btn.className = 'px-2.5 py-1 rounded-md text-slate-500 hover:text-slate-800';
+        }
+      });
+      renderExpenseTable(appExpenses.filter(e => e.month_year === currentMonth));
+    }
+
+    function toggle730Filter() {
+      only730Filter = !only730Filter;
+      const btn = document.getElementById('flt-730');
+      if (only730Filter) {
+        btn.className = 'px-2.5 py-1 text-xs font-semibold rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300';
+      } else {
+        btn.className = 'px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50';
+      }
+      renderExpenseTable(appExpenses.filter(e => e.month_year === currentMonth));
+    }
+
+    async function toggleMonthSettled() {
+      const sm = appMonths.find(m => m.month_year === currentMonth);
+      if (sm) {
+        const newStatus = sm.is_settled === 1 ? 0 : 1;
+        const settledAt = newStatus === 1 ? new Date().toISOString() : null;
+        sm.is_settled = newStatus;
+        sm.settled_at = settledAt;
+        saveState();
+
+        if (sbClient) {
+          try {
+            await sbClient.from('monthly_settlements').update({
+              is_settled: newStatus,
+              settled_at: settledAt,
+              settled_by: newStatus === 1 ? activeUser : null
+            }).eq('month_year', currentMonth);
+          } catch(e) {
+            console.warn('Settled update error:', e);
+          }
+        }
+
+        loadMonthData(currentMonth);
+      }
+    }
+
+    async function deleteExpenseItem(id) {
+      if (confirm('Sei sicuro di voler eliminare questa spesa?')) {
+        appExpenses = appExpenses.filter(e => e.id !== id);
+        saveState();
+
+        if (sbClient) {
+          try {
+            await sbClient.from('expenses').delete().eq('id', id);
+          } catch(e) {
+            console.warn('Delete expense error:', e);
+          }
+        }
+
+        await recalculateAndUpsertSettlement(currentMonth);
+        loadMonthData(currentMonth);
+      }
+    }
+
+    async function handleSaveExpense(event) {
+      event.preventDefault();
+      const btn = document.getElementById('btnSubmitExpense');
+      btn.disabled = true;
+      btn.innerText = 'Salvataggio su Supabase...';
+
+      try {
+        const amount = parseFloat(document.getElementById('formAmount').value);
+        const payer = document.querySelector('input[name="formPayer"]:checked').value;
+        const child = document.getElementById('formChild').value;
+        const category = document.getElementById('formCategory').value;
+        const desc = document.getElementById('formDesc').value;
+        const date = document.getElementById('formDate').value;
+        const is730 = document.getElementById('formIs730').checked;
+        const invoiceHolder = is730 ? document.getElementById('formInvoiceHolder').value : null;
+
+        const monthYear = date.slice(0, 7);
+        const fileInput = document.getElementById('formReceiptFile');
+        let receiptFilename = fileInput.files.length > 0 ? fileInput.files[0].name : (is730 ? 'ricevuta_fiscale.pdf' : null);
+
+        // Upload to Supabase Storage if file attached and storage exists
+        if (sbClient && fileInput.files.length > 0) {
+          const file = fileInput.files[0];
+          const fileExt = file.name.split('.').pop();
+          const filePath = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+          try {
+            const { error: upErr } = await sbClient.storage.from('receipts').upload(filePath, file);
+            if (!upErr) receiptFilename = filePath;
+          } catch(e) {
+            console.warn('Storage upload error:', e);
+          }
+        }
+
+        const newRecord = {
+          date: date,
+          month_year: monthYear,
+          description: desc,
+          child: child,
+          category: category,
+          paid_by: payer,
+          amount: amount,
+          is_tax_deductible: is730 ? 1 : 0,
+          invoice_holder: invoiceHolder,
+          receipt_filename: receiptFilename
+        };
+
+        if (sbClient) {
+          const { data: insData, error: insErr } = await sbClient.from('expenses').insert([newRecord]).select();
+          if (insErr) throw insErr;
+          if (insData && insData[0]) {
+            newRecord.id = insData[0].id;
+          } else {
+            newRecord.id = Date.now();
+          }
+        } else {
+          newRecord.id = Date.now();
+        }
+
+        appExpenses.unshift(newRecord);
+        saveState();
+
+        currentMonth = monthYear;
+        initMonthDropdown();
+        await recalculateAndUpsertSettlement(monthYear);
+        loadMonthData(currentMonth);
+
+        closeModal();
+        alert('✅ Spesa salvata con successo su Supabase Cloud!');
+      } catch (err) {
+        console.error(err);
+        alert('Errore durante il salvataggio su Supabase: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '💾 Salva Spesa su Supabase';
+      }
+    }
+
+    // =========================================================================
+    // REPORTISTICA & GRAFICO A TORTA
+    // =========================================================================
+    function setReportScope(scope) {
+      currentReportScope = scope;
+      ['all', 'year', 'semester'].forEach(s => {
+        const btn = document.getElementById(`scope-btn-${s === 'semester' ? 'sem' : s}`);
+        if (s === scope) {
+          btn.className = "px-3 py-1.5 rounded-lg bg-white text-sky-700 shadow-sm transition font-bold";
+        } else {
+          btn.className = "px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition font-semibold";
+        }
+      });
+
+      document.getElementById('reportYearContainer').classList.toggle('hidden', scope === 'all');
+      document.getElementById('reportPeriodContainer').classList.toggle('hidden', scope !== 'semester');
+
+      renderReportTab();
+    }
+
+    function renderReportTab() {
+      const year = document.getElementById('reportYearSelect').value;
+      const sem = document.getElementById('reportPeriodSelect').value;
+
+      let filtered = appExpenses;
+      let scopeText = "Recap di tutte le spese dall'inizio (2018–2026)";
+
+      if (currentReportScope === 'year') {
+        filtered = appExpenses.filter(e => e.date.startsWith(year));
+        scopeText = `Recap completo Anno ${year} (12 Mesi)`;
+      } else if (currentReportScope === 'semester') {
+        filtered = appExpenses.filter(e => {
+          if (!e.date.startsWith(year)) return false;
+          const m = parseInt(e.date.split('-')[1], 10);
+          return sem === 's1' ? (m >= 1 && m <= 6) : (m >= 7 && m <= 12);
+        });
+        scopeText = `Recap ${sem === 's1' ? '1° Semestre (Gen-Giu)' : '2° Semestre (Lug-Dic)'} ${year}`;
+      }
+
+      document.getElementById('repScopeLabel').innerText = scopeText;
+
+      let grandTotal = 0;
+      let rebTotal = 0;
+      let claTotal = 0;
+      let rep730Tot = 0;
+      let rep730Med = 0;
+      let rep730Sport = 0;
+      let rep730School = 0;
+      let rep730Transit = 0;
+
+      const catTotals = {
+        'Sanitaria': 0, 'Istruzione': 0, 'Sport': 0, 'Trasporti': 0, 'Casa': 0, 'Altro': 0
+      };
+
+      filtered.forEach(e => {
+        const amt = Number(e.amount);
+        grandTotal += amt;
+        catTotals[e.category] = (catTotals[e.category] || 0) + amt;
+
+        if (e.child === 'Rebecca') rebTotal += amt;
+        else if (e.child === 'Clarissa') claTotal += amt;
+        else {
+          rebTotal += amt / 2.0;
+          claTotal += amt / 2.0;
+        }
+
+        if (e.is_tax_deductible === 1) {
+          rep730Tot += amt;
+          if (e.category === 'Sanitaria') rep730Med += amt;
+          else if (e.category === 'Sport') rep730Sport += amt;
+          else if (e.category === 'Istruzione') rep730School += amt;
+          else if (e.category === 'Trasporti') rep730Transit += amt;
+        }
+      });
+
+      document.getElementById('repGrandTotal').innerText = formatCurrency(grandTotal);
+      document.getElementById('rep730Total').innerText = formatCurrency(rep730Tot);
+      document.getElementById('rep730Med').innerText = formatCurrency(rep730Med);
+      document.getElementById('rep730Sport').innerText = formatCurrency(rep730Sport);
+      document.getElementById('rep730School').innerText = formatCurrency(rep730School);
+      document.getElementById('rep730Transit').innerText = formatCurrency(rep730Transit);
+
+      document.getElementById('repTotalExpensesBadge').innerText = 'Totale: ' + formatCurrency(grandTotal);
+      document.getElementById('repRebeccaTotal').innerText = formatCurrency(rebTotal);
+      document.getElementById('repClarissaTotal').innerText = formatCurrency(claTotal);
+
+      const rebP = grandTotal > 0 ? Math.round((rebTotal / grandTotal) * 100) : 50;
+      const claP = grandTotal > 0 ? 100 - rebP : 50;
+
+      document.getElementById('repRebeccaPercent').innerText = `${rebP}%`;
+      document.getElementById('repClarissaPercent').innerText = `${claP}%`;
+      document.getElementById('barRebText').innerText = `${rebP}%`;
+      document.getElementById('barClaText').innerText = `${claP}%`;
+      document.getElementById('repRebeccaBar').style.width = `${rebP}%`;
+      document.getElementById('repClarissaBar').style.width = `${claP}%`;
+
+      // Render category progress bars
+      const catContainer = document.getElementById('categoryBarsContainer');
+      catContainer.innerHTML = '';
+      const catIcons = { 'Sanitaria': '🏥', 'Istruzione': '📚', 'Sport': '⛷️', 'Trasporti': '🚌', 'Casa': '🏠', 'Altro': '🛍️' };
+      const catColors = {
+        'Sanitaria': '#059669', // Emerald
+        'Istruzione': '#0284c7', // Sky
+        'Sport': '#7c3aed',     // Purple
+        'Trasporti': '#d97706', // Amber
+        'Casa': '#e11d48',      // Rose
+        'Altro': '#64748b'       // Slate
+      };
+
+      Object.entries(catTotals).forEach(([cat, amt]) => {
+        const perc = grandTotal > 0 ? Math.round((amt / grandTotal) * 100) : 0;
+        const color = catColors[cat] || '#0284c7';
+        const div = document.createElement('div');
+        div.innerHTML = `
+          <div class="flex justify-between items-center text-xs mb-1">
+            <span class="font-semibold text-slate-700 flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${color}"></span>
+              ${catIcons[cat] || '🏷️'} ${cat}
+            </span>
+            <span class="font-bold text-slate-900">${formatCurrency(amt)} <span class="text-slate-400 font-normal">(${perc}%)</span></span>
+          </div>
+          <div class="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+            <div class="h-full rounded-full transition-all" style="width: ${perc}%; background-color: ${color}"></div>
+          </div>
+        `;
+        catContainer.appendChild(div);
+      });
+
+      // Render or Update Chart.js Pie Chart
+      renderPieChart(catTotals, catColors, grandTotal);
+    }
+
+    function renderPieChart(catTotals, catColors, grandTotal) {
+      const canvas = document.getElementById('categoryPieChart');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+
+      const labels = [];
+      const data = [];
+      const backgroundColors = [];
+
+      Object.entries(catTotals).forEach(([cat, val]) => {
+        if (val > 0) {
+          labels.push(cat);
+          data.push(val);
+          backgroundColors.push(catColors[cat] || '#64748b');
+        }
+      });
+
+      if (data.length === 0) {
+        labels.push('Nessuna spesa');
+        data.push(1);
+        backgroundColors.push('#e2e8f0');
+      }
+
+      if (pieChartInstance) {
+        pieChartInstance.destroy();
+      }
+
+      pieChartInstance = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: labels,
+          datasets: [{
+            data: data,
+            backgroundColor: backgroundColors,
+            borderWidth: 2,
+            borderColor: '#ffffff',
+            hoverOffset: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: true,
+          plugins: {
+            legend: {
+              display: false
+            },
+            tooltip: {
+              callbacks: {
+                label: function(context) {
+                  const val = context.raw;
+                  if (grandTotal === 0) return ' Nessuna spesa';
+                  const perc = Math.round((val / grandTotal) * 100);
+                  return ` ${context.label}: ${formatCurrency(val)} (${perc}%)`;
+                }
+              }
+            }
+          },
+          cutout: '62%'
+        }
+      });
+    }
+
+    function exportCSVReport() {
+      const year = document.getElementById('reportYearSelect').value;
+      const sem = document.getElementById('reportPeriodSelect').value;
+
+      let filtered = appExpenses;
+      let filename = 'Report_Spese_Tutto_lo_Storico.csv';
+
+      if (currentReportScope === 'year') {
+        filtered = appExpenses.filter(e => e.date.startsWith(year));
+        filename = `Report_Spese_${year}.csv`;
+      } else if (currentReportScope === 'semester') {
+        filtered = appExpenses.filter(e => {
+          if (!e.date.startsWith(year)) return false;
+          const m = parseInt(e.date.split('-')[1], 10);
+          return sem === 's1' ? (m >= 1 && m <= 6) : (m >= 7 && m <= 12);
+        });
+        filename = `Report_Spese_${year}_${sem}.csv`;
+      }
+
+      let csv = "Data,Descrizione,Beneficiaria,Categoria,Pagato Da,Importo (EUR),Detraibile 730,Intestatario\n";
+      filtered.forEach(e => {
+        csv += `"${e.date}","${e.description.replace(/"/g, '""')}","${e.child}","${e.category}","${e.paid_by}",${e.amount},"${e.is_tax_deductible ? 'SI' : 'NO'}","${e.invoice_holder || ''}"\n`;
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+    }
+
+    function renderHistoryTable(items) {
+      const tbody = document.getElementById('historyTableBody');
+      tbody.innerHTML = '';
+
+      items.slice(0, 150).forEach(e => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50 text-xs";
+        tr.innerHTML = `
+          <td class="py-2.5 px-4 text-slate-500 whitespace-nowrap">${e.date}</td>
+          <td class="py-2.5 px-4 font-semibold text-slate-800">${e.description}</td>
+          <td class="py-2.5 px-4 font-medium">${e.child}</td>
+          <td class="py-2.5 px-4 text-slate-500">${e.category}</td>
+          <td class="py-2.5 px-4 font-semibold ${e.paid_by === 'Davide' ? 'text-sky-700' : 'text-rose-700'}">${e.paid_by}</td>
+          <td class="py-2.5 px-4 text-center">${e.is_tax_deductible ? '<span class="text-emerald-700 font-bold">✓ 730</span>' : '—'}</td>
+          <td class="py-2.5 px-4 text-right font-bold text-slate-900">${formatCurrency(Number(e.amount))}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function filterHistoryTable(q) {
+      q = q.toLowerCase();
+      const filtered = appExpenses.filter(e => 
+        e.description.toLowerCase().includes(q) || 
+        e.category.toLowerCase().includes(q) || 
+        e.child.toLowerCase().includes(q) ||
+        e.paid_by.toLowerCase().includes(q) ||
+        e.date.includes(q)
+      );
+      renderHistoryTable(filtered);
+    }
+
+    function copyPaymentDetails() {
+      const sm = appMonths.find(m => m.month_year === currentMonth);
+      const bal = sm ? sm.balance_amount : 0;
+      let msg = "";
+      if (bal > 0) msg = `Conguaglio Spese Rebecca & Clarissa (${formatMonthYear(currentMonth)}): Davide deve dare a Michela ${formatCurrency(bal)}`;
+      else if (bal < 0) msg = `Conguaglio Spese Rebecca & Clarissa (${formatMonthYear(currentMonth)}): Michela deve dare a Davide ${formatCurrency(Math.abs(bal))}`;
+      else msg = `Conguaglio Spese Rebecca & Clarissa (${formatMonthYear(currentMonth)}): Saldo in perfetto pareggio (€ 0,00)`;
+
+      navigator.clipboard.writeText(msg).then(() => {
+        alert('Copiato negli appunti:\n' + msg);
+      }).catch(() => {
+        alert(msg);
+      });
+    }
+
+    // Init on load
+    initSupabase();
+  </script>
+</body>
+</html>
