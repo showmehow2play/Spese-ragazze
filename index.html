@@ -169,6 +169,21 @@
     <!-- ========================================== -->
     <div id="view-dashboard" class="space-y-6">
 
+      <!-- Chiusura mese: avviso se manca l'aggiornamento del database -->
+      <div id="closeSchemaWarning" class="hidden text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">
+        <strong>⚠️ Chiusura mese non attiva:</strong> il database non ha ancora le colonne necessarie. In Supabase → SQL Editor esegui:
+        <code class="block mt-1 p-2 bg-white border border-amber-200 rounded-lg font-mono text-[11px] whitespace-pre-wrap">ALTER TABLE monthly_settlements
+  ADD COLUMN IF NOT EXISTS closed_by_davide TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS closed_by_michela TIMESTAMP WITH TIME ZONE;</code>
+        Poi ricarica la pagina. Nel frattempo le spese non vengono bloccate.
+      </div>
+
+      <!-- Chiusura mese: nuove spese bloccate -->
+      <div id="closeBlockBanner" class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl px-4 py-3">
+        <p id="closeBlockText" class="text-sm"></p>
+        <button onclick="openCloseModal(blockingMonthYear())" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white whitespace-nowrap transition">Chiudi il mese</button>
+      </div>
+
       <!-- Month Selector Header -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
         <div class="flex items-center space-x-3">
@@ -197,6 +212,9 @@
           </button>
         </div>
       </div>
+
+      <!-- Chiusura del mese selezionato -->
+      <div id="monthCloseCard" class="hidden rounded-2xl border px-4 py-3"></div>
 
       <!-- KPI Summary Cards -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -792,6 +810,29 @@
     </div>
   </div>
 
+  <!-- ========================================== -->
+  <!-- MODAL: CHIUSURA MESE (notifica)            -->
+  <!-- ========================================== -->
+  <div id="closeMonthModal" class="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl">🔔</div>
+        <div>
+          <h3 id="closeModalTitle" class="text-lg font-bold text-slate-900">Chiudere il mese?</h3>
+          <p id="closeModalQuestion" class="text-sm text-slate-600 mt-1"></p>
+        </div>
+      </div>
+      <div id="closeModalReason" class="hidden text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+      <div id="closeModalStatus" class="flex flex-wrap gap-2"></div>
+      <div class="flex flex-col gap-2 pt-1">
+        <button id="btnConfirmClose" onclick="confirmMonthClosure()" class="w-full py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition">✓ Sì, il mese è chiuso e tutte le spese sono inserite</button>
+        <button id="btnAddToMonth" onclick="addExpenseToClosingMonth()" class="hidden w-full py-2 text-sm font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition"></button>
+        <button id="btnReopenClose" onclick="reopenMonthClosure(closeModalMonth)" class="hidden w-full py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">↺ Annulla le conferme e riapri il mese</button>
+        <button onclick="closeCloseModal()" class="w-full py-2 text-sm font-semibold text-slate-500 hover:text-slate-800 transition">Non ancora</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Footer -->
   <footer class="bg-white border-t border-slate-200 py-4 mt-auto">
     <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-400">
@@ -807,6 +848,7 @@
 
     // State
     let activeUser = 'Davide';
+    let authUser = null; // chi ha fatto il login (non cambia col selettore "Accesso come"): serve per le conferme di chiusura mese
     let appMonths = [];
     let appExpenses = [];
     
@@ -975,7 +1017,8 @@
       const email = session.user.email || '';
       document.getElementById('loginScreen').classList.add('hidden');
       document.getElementById('loggedUserEmail').innerText = email;
-      switchUser(/michela/i.test(email) ? 'Michela' : 'Davide');
+      authUser = /michela/i.test(email) ? 'Michela' : 'Davide';
+      switchUser(authUser);
       isSupabaseConnected = true;
       setCloudStatus(true, `🟢 <strong>Connesso a Supabase Cloud</strong> (<span class="text-sky-300 font-mono">${getSupabaseCreds().url}</span>)`);
       await syncDataFromSupabase();
@@ -1008,6 +1051,8 @@
         if (sErr) throw sErr;
         const { data: eData, error: eErr } = await sbClient.from('expenses').select('*').order('date', { ascending: false });
         if (eErr) throw eErr;
+        // Le colonne di chiusura mese esistono nel database? (se la tabella è vuota non si può sapere: si assume di sì)
+        closureSchemaOk = !(sData && sData.length > 0 && !('closed_by_davide' in sData[0]));
         appMonths = sData || [];
         appExpenses = eData || [];
       } catch (e) {
@@ -1017,6 +1062,246 @@
       }
       // L'app si apre sul mese in corso (creato se non esiste ancora)
       goToCurrentMonth();
+      maybePromptClosure();
+    }
+
+    // =========================================================================
+    // CHIUSURA MESE
+    // Un mese è chiuso quando Davide e Michela hanno confermato entrambi che è chiuso e che tutte
+    // le spese sono state inserite (colonne closed_by_davide / closed_by_michela), oppure quando
+    // è già segnato come "saldato". Dall'ultimo giorno del mese al 5 del mese successivo l'app
+    // chiede la conferma. Finché un mese precedente è aperto non si possono inserire spese nei
+    // mesi successivi; le spese dello stesso mese aperto restano inseribili, per completarlo.
+    // =========================================================================
+    const CLOSE_WINDOW_DAYS = 5; // giorni del mese successivo in cui l'app chiede di chiudere
+    let closureSchemaOk = true;
+    let closePromptShown = false;
+    let closeModalMonth = null;
+
+    function isLastDayOfMonth(dateStr) {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      return d === new Date(y, m, 0).getDate();
+    }
+
+    function inCloseWindow() {
+      const t = todayLocal();
+      return Number(t.slice(8, 10)) <= CLOSE_WINDOW_DAYS || isLastDayOfMonth(t);
+    }
+
+    function userCol(user) { return user === 'Michela' ? 'closed_by_michela' : 'closed_by_davide'; }
+
+    function isMonthClosed(sm) {
+      return !!sm && (sm.is_settled === 1 || (!!sm.closed_by_davide && !!sm.closed_by_michela));
+    }
+
+    function isClosedMonthYear(my) { return isMonthClosed(appMonths.find(m => m.month_year === my)); }
+
+    function missingConfirmations(sm) {
+      const out = [];
+      if (!(sm && sm.closed_by_davide)) out.push('Davide');
+      if (!(sm && sm.closed_by_michela)) out.push('Michela');
+      return out;
+    }
+
+    // Il mese passato più vecchio ancora aperto: blocca l'inserimento nei mesi successivi
+    function blockingMonthYear() {
+      if (!closureSchemaOk) return null;
+      const cm = currentMonthYear();
+      const open = appMonths.filter(m => m.month_year < cm && !isMonthClosed(m)).map(m => m.month_year).sort();
+      return open.length ? open[0] : null;
+    }
+
+    // Motivo per cui non si può inserire/eliminare una spesa nel mese `my` (null = consentito)
+    function insertBlockReason(my) {
+      if (!closureSchemaOk) return null;
+      if (isClosedMonthYear(my)) {
+        return `Il mese di ${formatMonthYear(my)} è chiuso: per aggiungere o eliminare spese va prima riaperto.`;
+      }
+      const bm = blockingMonthYear();
+      if (bm && my > bm) {
+        return `Prima di inserire spese in ${formatMonthYear(my)} devi chiudere il mese di ${formatMonthYear(bm)}: Davide e Michela devono confermare entrambi che è chiuso e che tutte le spese sono state inserite.`;
+      }
+      return null;
+    }
+
+    // Mese per cui chiedere la conferma all'utente attivo (null = niente da chiedere)
+    function closurePromptTarget() {
+      if (!closureSchemaOk) return null;
+      const candidate = blockingMonthYear() || (isLastDayOfMonth(todayLocal()) ? currentMonthYear() : null);
+      if (!candidate) return null;
+      const sm = appMonths.find(m => m.month_year === candidate);
+      if (!sm || isMonthClosed(sm) || sm[userCol(authUser)]) return null;
+      return candidate;
+    }
+
+    // Notifica all'avvio, solo dall'ultimo giorno del mese ai primi 5 del mese successivo
+    function maybePromptClosure() {
+      if (closePromptShown || !inCloseWindow()) return;
+      const target = closurePromptTarget();
+      if (target) {
+        closePromptShown = true;
+        openCloseModal(target);
+      }
+    }
+
+    // Rilegge dal database lo stato di chiusura/saldo: l'altro genitore può aver confermato nel frattempo
+    async function refreshClosureState() {
+      if (!sbClient || !closureSchemaOk) return;
+      try {
+        const { data, error } = await sbClient.from('monthly_settlements').select('month_year,is_settled,settled_at,closed_by_davide,closed_by_michela');
+        if (error) throw error;
+        (data || []).forEach(r => {
+          const sm = appMonths.find(m => m.month_year === r.month_year);
+          if (sm) Object.assign(sm, r);
+          else appMonths.push(Object.assign({ total_amount: 0, paid_by_michela: 0, paid_by_davide: 0, balance_amount: 0, debtor: 'Nessuno' }, r));
+        });
+        appMonths.sort((a, b) => b.month_year.localeCompare(a.month_year));
+      } catch (e) {
+        console.warn('Refresh closure state error:', e);
+      }
+    }
+
+    function closureChips(sm) {
+      const chip = (name, ts) => ts
+        ? `<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ ${name} · ${new Date(ts).toLocaleDateString('it-IT')}</span>`
+        : `<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">⏳ ${name}: non ancora</span>`;
+      return chip('Davide', sm && sm.closed_by_davide) + chip('Michela', sm && sm.closed_by_michela);
+    }
+
+    function renderClosureUi() {
+      const warn = document.getElementById('closeSchemaWarning');
+      const banner = document.getElementById('closeBlockBanner');
+      const card = document.getElementById('monthCloseCard');
+      warn.classList.toggle('hidden', closureSchemaOk);
+      if (!closureSchemaOk) {
+        banner.classList.add('hidden');
+        card.classList.add('hidden');
+        return;
+      }
+
+      const bm = blockingMonthYear();
+      if (bm) {
+        const miss = missingConfirmations(appMonths.find(m => m.month_year === bm)).join(' e ');
+        document.getElementById('closeBlockText').innerHTML = `🔒 <strong>Nuove spese bloccate:</strong> il mese di ${formatMonthYear(bm)} non è ancora chiuso. Mancano le conferme di: <strong>${miss}</strong>.`;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      const sm = appMonths.find(m => m.month_year === currentMonth);
+      if (!sm) { card.classList.add('hidden'); return; }
+      const label = formatMonthYear(currentMonth);
+      const closed = isMonthClosed(sm);
+      const settledOnly = closed && !(sm.closed_by_davide && sm.closed_by_michela);
+      const anyConf = !!(sm.closed_by_davide || sm.closed_by_michela);
+      const mine = !!sm[userCol(authUser)];
+      const reopenBtn = anyConf ? `<button onclick="reopenMonthClosure('${currentMonth}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition">↺ Riapri</button>` : '';
+      let html;
+      if (closed) {
+        card.className = 'rounded-2xl border px-4 py-3 bg-emerald-50 border-emerald-200';
+        html = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div><p class="text-sm font-bold text-emerald-900">🔒 Mese chiuso: ${label}</p>
+          <p class="text-xs text-emerald-800 mt-0.5">${settledOnly ? 'Il mese è saldato, quindi è considerato chiuso. Per modificarlo usa "Riapri Mese" in alto.' : 'Entrambi avete confermato che tutte le spese sono state inserite.'}</p></div>
+          <div class="flex flex-wrap items-center gap-2">${settledOnly ? '' : closureChips(sm)}${reopenBtn}</div></div>`;
+      } else {
+        card.className = 'rounded-2xl border px-4 py-3 bg-white border-slate-200/80 shadow-sm';
+        html = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div><p class="text-sm font-bold text-slate-900">📋 Chiusura del mese: ${label}</p>
+          <p class="text-xs text-slate-500 mt-0.5">Il mese si chiude quando Davide e Michela confermano entrambi che tutte le spese sono state inserite.</p></div>
+          <div class="flex flex-wrap items-center gap-2">${closureChips(sm)}${reopenBtn}
+          ${mine ? '' : `<button onclick="openCloseModal('${currentMonth}')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition">✓ Chiudi il mese</button>`}</div></div>`;
+      }
+      card.innerHTML = html;
+      card.classList.remove('hidden');
+    }
+
+    function openCloseModal(my, reason) {
+      if (!my) return;
+      closeModalMonth = my;
+      const sm = appMonths.find(m => m.month_year === my) || {};
+      const label = formatMonthYear(my);
+      const closed = isMonthClosed(sm);
+      const settledOnly = closed && !(sm.closed_by_davide && sm.closed_by_michela);
+      const mine = !!sm[userCol(authUser)];
+      const bm = blockingMonthYear();
+
+      document.getElementById('closeModalTitle').innerText = closed ? `Il mese di ${label} è chiuso` : `Chiudere il mese di ${label}?`;
+      let question;
+      if (closed) question = settledOnly ? 'Il mese è segnato come saldato, quindi è considerato chiuso.' : 'Davide e Michela hanno confermato che il mese è chiuso e che tutte le spese sono state inserite.';
+      else if (mine) question = `Hai già confermato. Il mese si chiude quando conferma anche ${missingConfirmations(sm).join(' e ')}.`;
+      else question = `Confermi come ${authUser} che il mese è chiuso e che tutte le spese sono state inserite? Il mese si chiude quando lo confermano entrambi, Davide e Michela.`;
+      document.getElementById('closeModalQuestion').innerText = question;
+
+      const r = document.getElementById('closeModalReason');
+      r.innerText = reason || '';
+      r.classList.toggle('hidden', !reason);
+      document.getElementById('closeModalStatus').innerHTML = settledOnly ? '' : closureChips(sm);
+      document.getElementById('btnConfirmClose').classList.toggle('hidden', closed || mine);
+      document.getElementById('btnReopenClose').classList.toggle('hidden', !(sm.closed_by_davide || sm.closed_by_michela));
+      const add = document.getElementById('btnAddToMonth');
+      add.classList.toggle('hidden', closed || my !== bm);
+      add.innerText = `＋ Devo ancora aggiungere una spesa a ${label}`;
+      document.getElementById('closeMonthModal').classList.remove('hidden');
+    }
+
+    function closeCloseModal() {
+      document.getElementById('closeMonthModal').classList.add('hidden');
+    }
+
+    // Dalla notifica: si può ancora aggiungere una spesa al mese che si sta per chiudere
+    function addExpenseToClosingMonth() {
+      const my = closeModalMonth;
+      closeCloseModal();
+      const [y, m] = my.split('-').map(Number);
+      openModal(`${my}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`);
+    }
+
+    async function confirmMonthClosure() {
+      const my = closeModalMonth;
+      if (!my) return;
+      const btn = document.getElementById('btnConfirmClose');
+      btn.disabled = true;
+      try {
+        // Prima si scrive sul database; lo stato locale cambia solo se il salvataggio riesce
+        const { error } = await sbClient.from('monthly_settlements').upsert({ month_year: my, [userCol(authUser)]: new Date().toISOString() });
+        if (error) throw error;
+        await refreshClosureState();
+        initMonthDropdown();
+        closeCloseModal();
+        loadMonthData(currentMonth);
+
+        const sm = appMonths.find(m => m.month_year === my);
+        const msg = isMonthClosed(sm)
+          ? `✅ Il mese di ${formatMonthYear(my)} è chiuso: entrambi avete confermato.`
+          : `✅ Conferma registrata. Il mese di ${formatMonthYear(my)} si chiude quando conferma anche ${missingConfirmations(sm).join(' e ')}.`;
+        const next = closurePromptTarget();
+        if (next) openCloseModal(next, msg);
+        else alert(msg);
+      } catch (err) {
+        console.error(err);
+        alert('Impossibile registrare la conferma su Supabase: ' + (err.message || err));
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function reopenMonthClosure(my) {
+      if (!my) return;
+      const wasSettled = isClosedMonthYear(my) && (appMonths.find(m => m.month_year === my) || {}).is_settled === 1;
+      if (!confirm(`Riaprire il mese di ${formatMonthYear(my)}? Le conferme di chiusura di Davide e Michela verranno annullate${wasSettled ? ' e il mese non risulterà più saldato' : ''}.`)) return;
+      try {
+        const patch = { month_year: my, closed_by_davide: null, closed_by_michela: null };
+        if (wasSettled) Object.assign(patch, { is_settled: 0, settled_at: null, settled_by: null });
+        const { error } = await sbClient.from('monthly_settlements').upsert(patch);
+        if (error) throw error;
+        await refreshClosureState();
+        initMonthDropdown();
+        closeCloseModal();
+        loadMonthData(currentMonth);
+      } catch (err) {
+        console.error(err);
+        alert('Impossibile riaprire il mese su Supabase: ' + (err.message || err));
+      }
     }
 
     function openCloudModal() {
@@ -1076,6 +1361,7 @@
       
       const payerRadio = document.querySelector(`input[name="formPayer"][value="${user}"]`);
       if (payerRadio) payerRadio.checked = true;
+      renderClosureUi();
     }
 
     function switchTab(tabId) {
@@ -1103,6 +1389,12 @@
       const date = document.getElementById('formDate').value;
       if (!date) { hint.innerText = ''; return; }
       const my = date.slice(0, 7);
+      const blocked = insertBlockReason(my);
+      if (blocked) {
+        hint.className = 'mt-1 text-xs font-medium text-rose-700';
+        hint.innerText = '🔒 ' + blocked;
+        return;
+      }
       if (my === currentMonthYear()) {
         hint.className = 'mt-1 text-xs font-medium text-emerald-700';
         hint.innerText = `📍 Sarà registrata nel mese in corso: ${formatMonthYear(my)}`;
@@ -1112,8 +1404,17 @@
       }
     }
 
-    function openModal() {
-      document.getElementById('formDate').value = todayLocal();
+    async function openModal(forceDate) {
+      await refreshClosureState();
+      const date = forceDate || todayLocal();
+      const blocked = insertBlockReason(date.slice(0, 7));
+      if (blocked) {
+        // Spese non consentite: si mostra la notifica di chiusura invece del modulo
+        const bm = blockingMonthYear();
+        openCloseModal(bm && !isClosedMonthYear(date.slice(0, 7)) ? bm : date.slice(0, 7), blocked);
+        return;
+      }
+      document.getElementById('formDate').value = date;
       updateFormMonthHint();
       const payerRadio = document.querySelector(`input[name="formPayer"][value="${activeUser}"]`);
       if (payerRadio) payerRadio.checked = true;
@@ -1260,6 +1561,7 @@
       }
 
       renderExpenseTable(expenses);
+      renderClosureUi();
     }
 
     function renderExpenseTable(expenses) {
@@ -1364,6 +1666,11 @@
     }
 
     async function deleteExpenseItem(id) {
+      const target = appExpenses.find(e => e.id === id);
+      if (target && closureSchemaOk && isClosedMonthYear(target.month_year)) {
+        alert('🔒 ' + insertBlockReason(target.month_year));
+        return;
+      }
       if (confirm('Sei sicuro di voler eliminare questa spesa?')) {
         appExpenses = appExpenses.filter(e => e.id !== id);
         saveState();
@@ -1383,6 +1690,13 @@
 
     async function handleSaveExpense(event) {
       event.preventDefault();
+      // Stato di chiusura riletto dal database: l'altro genitore può aver chiuso/riaperto il mese nel frattempo
+      await refreshClosureState();
+      const blocked = insertBlockReason(document.getElementById('formDate').value.slice(0, 7));
+      if (blocked) {
+        alert('🔒 ' + blocked);
+        return;
+      }
       const btn = document.getElementById('btnSubmitExpense');
       btn.disabled = true;
       btn.innerText = 'Salvataggio su Supabase...';
