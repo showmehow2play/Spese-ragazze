@@ -183,6 +183,9 @@
           <button onclick="stepMonth(1)" class="p-2 rounded-lg hover:bg-slate-100 text-slate-600 transition" title="Mese successivo">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
           </button>
+
+          <span id="currentMonthBadge" class="hidden inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200">📍 Mese in corso</span>
+          <button id="btnCurrentMonth" onclick="goToCurrentMonth()" class="hidden px-2.5 py-1 text-xs font-semibold rounded-lg bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition">📍 Vai al mese in corso</button>
         </div>
 
         <div class="flex items-center space-x-3">
@@ -696,7 +699,8 @@
         <!-- Data -->
         <div>
           <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">Data Spesa</label>
-          <input type="date" id="formDate" required class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+          <input type="date" id="formDate" required oninput="updateFormMonthHint()" class="w-full py-2 px-3 text-sm bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-sky-500 outline-none">
+          <p id="formMonthHint" class="mt-1 text-xs font-medium"></p>
         </div>
 
         <!-- BOX SEZIONE FISCALE 730 & FATTURA -->
@@ -806,7 +810,14 @@
     let appMonths = [];
     let appExpenses = [];
     
-    let currentMonth = new Date().toISOString().slice(0, 7);
+    // Data e mese "di oggi" nel fuso orario del dispositivo (toISOString() usa UTC e a cavallo di mezzanotte sbaglia giorno/mese)
+    function todayLocal() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function currentMonthYear() { return todayLocal().slice(0, 7); }
+
+    let currentMonth = currentMonthYear();
     let currentChildFilter = 'all';
     let only730Filter = false;
     let currentReportScope = 'all';
@@ -953,7 +964,7 @@
         document.getElementById('loginPassword').value = '';
         await onSignedIn(data.session);
       } catch (err) {
-        showLogin(/invalid login/i.test(err.message) ? 'Email o password non corrette.' : 'Accesso non riuscito: ' + err.message);
+        showLogin(/invalid login/i.test(err.message) ? 'Email o password non corrette. Se non hai ancora scelto la password, usa "Password dimenticata? / Primo accesso".' : 'Accesso non riuscito: ' + err.message);
       } finally {
         btn.disabled = false;
         btn.innerText = 'Accedi';
@@ -975,6 +986,22 @@
       location.reload();
     }
 
+    // Il mese in corso deve sempre esistere nell'elenco, anche se non ha ancora spese
+    function ensureCurrentMonthExists() {
+      const cm = currentMonthYear();
+      if (!appMonths.find(m => m.month_year === cm)) {
+        appMonths.push({ month_year: cm, total_amount: 0, paid_by_michela: 0, paid_by_davide: 0, balance_amount: 0, debtor: 'Nessuno', is_settled: 0, settled_at: null });
+        appMonths.sort((a, b) => b.month_year.localeCompare(a.month_year));
+      }
+      return cm;
+    }
+
+    function goToCurrentMonth() {
+      currentMonth = ensureCurrentMonthExists();
+      initMonthDropdown();
+      loadMonthData(currentMonth);
+    }
+
     async function syncDataFromSupabase() {
       try {
         const { data: sData, error: sErr } = await sbClient.from('monthly_settlements').select('*').order('month_year', { ascending: false });
@@ -986,12 +1013,10 @@
       } catch (e) {
         console.error('Sync error:', e);
         setCloudStatus(false, `🔴 <strong>Errore lettura dati da Supabase:</strong> ${e.message || e}`);
+        return; // senza dati non si ricalcola né si scrive nulla: eviterebbe di azzerare le chiusure esistenti
       }
-      if (appMonths.length > 0 && !appMonths.find(m => m.month_year === currentMonth)) {
-        currentMonth = appMonths[0].month_year;
-      }
-      initMonthDropdown();
-      loadMonthData(currentMonth);
+      // L'app si apre sul mese in corso (creato se non esiste ancora)
+      goToCurrentMonth();
     }
 
     function openCloudModal() {
@@ -1072,8 +1097,24 @@
       document.getElementById('section730Details').classList.toggle('hidden', !isChecked);
     }
 
+    // Sotto la data: in quale mese verrà registrata la spesa
+    function updateFormMonthHint() {
+      const hint = document.getElementById('formMonthHint');
+      const date = document.getElementById('formDate').value;
+      if (!date) { hint.innerText = ''; return; }
+      const my = date.slice(0, 7);
+      if (my === currentMonthYear()) {
+        hint.className = 'mt-1 text-xs font-medium text-emerald-700';
+        hint.innerText = `📍 Sarà registrata nel mese in corso: ${formatMonthYear(my)}`;
+      } else {
+        hint.className = 'mt-1 text-xs font-medium text-amber-700';
+        hint.innerText = `⚠️ Data fuori dal mese in corso: sarà registrata in ${formatMonthYear(my)}`;
+      }
+    }
+
     function openModal() {
-      document.getElementById('formDate').value = new Date().toISOString().split('T')[0];
+      document.getElementById('formDate').value = todayLocal();
+      updateFormMonthHint();
       const payerRadio = document.querySelector(`input[name="formPayer"][value="${activeUser}"]`);
       if (payerRadio) payerRadio.checked = true;
       document.getElementById('expenseModal').classList.remove('hidden');
@@ -1088,10 +1129,11 @@
     function initMonthDropdown() {
       const dropdown = document.getElementById('monthSelectDropdown');
       dropdown.innerHTML = '';
+      const cm = currentMonthYear();
       appMonths.forEach(m => {
         const opt = document.createElement('option');
         opt.value = m.month_year;
-        opt.innerText = formatMonthYear(m.month_year);
+        opt.innerText = formatMonthYear(m.month_year) + (m.month_year === cm ? ' (mese in corso)' : '');
         dropdown.appendChild(opt);
       });
       if (appMonths.length > 0) dropdown.value = currentMonth;
@@ -1157,6 +1199,9 @@
     }
 
     async function loadMonthData(my) {
+      const isCurrent = my === currentMonthYear();
+      document.getElementById('currentMonthBadge').classList.toggle('hidden', !isCurrent);
+      document.getElementById('btnCurrentMonth').classList.toggle('hidden', isCurrent);
       const settlement = await recalculateAndUpsertSettlement(my);
       const expenses = appExpenses.filter(e => e.month_year === my);
 
@@ -1204,6 +1249,10 @@
         balanceCard.className = "bg-gradient-to-r from-rose-600 to-purple-700 rounded-2xl p-6 text-white shadow-lg shadow-rose-500/10";
         balanceTitle.innerHTML = `👉 Michela deve dare a Davide: <span class="text-emerald-300 font-black">${formatCurrency(Math.abs(balance))}</span>`;
         balanceExp.innerText = `Spesa totale ${formatCurrency(tot)} ÷ 2 = ${formatCurrency(tot/2)} a testa. Michela ha anticipato ${formatCurrency(totM)}. Quota restante da saldare: ${formatCurrency(Math.abs(balance))}.`;
+      } else if (tot === 0) {
+        balanceCard.className = "bg-gradient-to-r from-slate-600 to-slate-700 rounded-2xl p-6 text-white shadow-lg";
+        balanceTitle.innerHTML = `🗓️ Nessuna spesa ancora per ${formatMonthYear(my)}`;
+        balanceExp.innerText = 'Il mese è aperto: inserisci la prima spesa con "+ Nuova Spesa" e il conguaglio si calcola da solo.';
       } else {
         balanceCard.className = "bg-gradient-to-r from-emerald-600 to-teal-700 rounded-2xl p-6 text-white shadow-lg";
         balanceTitle.innerHTML = `✨ Saldo in Perfetto Pareggio! (€ 0,00)`;
