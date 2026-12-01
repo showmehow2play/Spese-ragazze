@@ -174,14 +174,24 @@
         <strong>⚠️ Chiusura mese non attiva:</strong> il database non ha ancora le colonne necessarie. In Supabase → SQL Editor esegui:
         <code class="block mt-1 p-2 bg-white border border-amber-200 rounded-lg font-mono text-[11px] whitespace-pre-wrap">ALTER TABLE monthly_settlements
   ADD COLUMN IF NOT EXISTS closed_by_davide TIMESTAMP WITH TIME ZONE,
-  ADD COLUMN IF NOT EXISTS closed_by_michela TIMESTAMP WITH TIME ZONE;</code>
-        Poi ricarica la pagina. Nel frattempo le spese non vengono bloccate.
+  ADD COLUMN IF NOT EXISTS closed_by_michela TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS reopen_requested_by TEXT,
+  ADD COLUMN IF NOT EXISTS reopen_requested_at TIMESTAMP WITH TIME ZONE;
+
+NOTIFY pgrst, 'reload schema';</code>
+        Poi ricarica la pagina (Cmd+Shift+R). Nel frattempo le spese non vengono bloccate.
       </div>
 
       <!-- Chiusura mese: nuove spese bloccate -->
       <div id="closeBlockBanner" class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50 border border-rose-200 text-rose-900 rounded-2xl px-4 py-3">
         <p id="closeBlockText" class="text-sm"></p>
         <button onclick="openCloseModal(blockingMonthYear())" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-rose-600 hover:bg-rose-700 text-white whitespace-nowrap transition">Chiudi il mese</button>
+      </div>
+
+      <!-- Richiesta di riapertura ricevuta dall'altro -->
+      <div id="reopenBanner" class="hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl px-4 py-3">
+        <p id="reopenBannerText" class="text-sm"></p>
+        <button onclick="openReopenModal(reopenRequestForMe())" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white whitespace-nowrap transition">Rispondi</button>
       </div>
 
       <!-- Month Selector Header -->
@@ -823,12 +833,31 @@
         </div>
       </div>
       <div id="closeModalReason" class="hidden text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
-      <div id="closeModalStatus" class="flex flex-wrap gap-2"></div>
       <div class="flex flex-col gap-2 pt-1">
         <button id="btnConfirmClose" onclick="confirmMonthClosure()" class="w-full py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition">✓ Sì, il mese è chiuso e tutte le spese sono inserite</button>
         <button id="btnAddToMonth" onclick="addExpenseToClosingMonth()" class="hidden w-full py-2 text-sm font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-xl transition"></button>
-        <button id="btnReopenClose" onclick="reopenMonthClosure(closeModalMonth)" class="hidden w-full py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">↺ Annulla le conferme e riapri il mese</button>
+        <button id="btnReopenClose" onclick="requestReopen(closeModalMonth)" class="hidden w-full py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition">↺ Chiedi di riaprire il mese</button>
         <button onclick="closeCloseModal()" class="w-full py-2 text-sm font-semibold text-slate-500 hover:text-slate-800 transition">Non ancora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: RICHIESTA DI RIAPERTURA (notifica)  -->
+  <!-- ========================================== -->
+  <div id="reopenModal" class="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 shrink-0 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-xl">🔔</div>
+        <div>
+          <h3 id="reopenModalTitle" class="text-lg font-bold text-slate-900">Richiesta di riapertura</h3>
+          <p id="reopenModalText" class="text-sm text-slate-600 mt-1"></p>
+        </div>
+      </div>
+      <div class="flex flex-col gap-2 pt-1">
+        <button onclick="approveReopen(reopenModalMonth)" class="w-full py-2.5 text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition">✓ Acconsento: riapri il mese</button>
+        <button onclick="declineReopen(reopenModalMonth)" class="w-full py-2 text-sm font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition">✕ Rifiuta: il mese resta chiuso</button>
+        <button onclick="closeReopenModal()" class="w-full py-2 text-sm font-semibold text-slate-500 hover:text-slate-800 transition">Decidi più tardi</button>
       </div>
     </div>
   </div>
@@ -1052,7 +1081,7 @@
         const { data: eData, error: eErr } = await sbClient.from('expenses').select('*').order('date', { ascending: false });
         if (eErr) throw eErr;
         // Le colonne di chiusura mese esistono nel database? (se la tabella è vuota non si può sapere: si assume di sì)
-        closureSchemaOk = !(sData && sData.length > 0 && !('closed_by_davide' in sData[0]));
+        closureSchemaOk = !(sData && sData.length > 0 && !('closed_by_davide' in sData[0] && 'reopen_requested_by' in sData[0]));
         appMonths = sData || [];
         appExpenses = eData || [];
       } catch (e) {
@@ -1061,22 +1090,31 @@
         return; // senza dati non si ricalcola né si scrive nulla: eviterebbe di azzerare le chiusure esistenti
       }
       // L'app si apre sul mese in corso (creato se non esiste ancora)
+      trackedMyRequests = new Set(appMonths.filter(m => reopenRequestOf(m) === authUser).map(m => m.month_year));
       goToCurrentMonth();
-      maybePromptClosure();
+      if (!maybePromptReopen()) maybePromptClosure();
+      startClosurePolling();
     }
 
     // =========================================================================
     // CHIUSURA MESE
-    // Un mese è chiuso quando Davide e Michela hanno confermato entrambi che è chiuso e che tutte
-    // le spese sono state inserite (colonne closed_by_davide / closed_by_michela), oppure quando
-    // è già segnato come "saldato". Dall'ultimo giorno del mese al 5 del mese successivo l'app
-    // chiede la conferma. Finché un mese precedente è aperto non si possono inserire spese nei
-    // mesi successivi; le spese dello stesso mese aperto restano inseribili, per completarlo.
+    // Basta che UNO dei due (Davide o Michela) confermi che il mese è chiuso e che tutte le spese
+    // sono state inserite (colonne closed_by_davide / closed_by_michela: chi ha chiuso e quando),
+    // oppure il mese è già segnato come "saldato". Dall'ultimo giorno del mese al 5 del mese
+    // successivo l'app chiede la chiusura. Finché un mese precedente è aperto non si possono
+    // inserire spese nei mesi successivi; nello stesso mese aperto sì, per completarlo.
+    // Un mese chiuso si riapre solo su richiesta: l'altro riceve una notifica nell'app e deve
+    // acconsentire (colonne reopen_requested_by / reopen_requested_at).
     // =========================================================================
     const CLOSE_WINDOW_DAYS = 5; // giorni del mese successivo in cui l'app chiede di chiudere
+    const CLOSURE_COLUMNS = 'month_year,is_settled,settled_at,settled_by,closed_by_davide,closed_by_michela,reopen_requested_by,reopen_requested_at';
     let closureSchemaOk = true;
     let closePromptShown = false;
     let closeModalMonth = null;
+    let reopenModalMonth = null;
+    let trackedMyRequests = new Set(); // mesi per cui ho chiesto la riapertura (per avvisarmi della risposta)
+    let reopenPromptSeen = {};
+    let closurePollTimer = null;
 
     function isLastDayOfMonth(dateStr) {
       const [y, m, d] = dateStr.split('-').map(Number);
@@ -1089,18 +1127,28 @@
     }
 
     function userCol(user) { return user === 'Michela' ? 'closed_by_michela' : 'closed_by_davide'; }
+    function otherUser(user) { return user === 'Michela' ? 'Davide' : 'Michela'; }
 
-    function isMonthClosed(sm) {
-      return !!sm && (sm.is_settled === 1 || (!!sm.closed_by_davide && !!sm.closed_by_michela));
+    // Chi ha chiuso il mese e quando (null se non è stato chiuso con la conferma, es. solo "saldato")
+    function closedInfo(sm) {
+      if (!sm) return null;
+      const d = sm.closed_by_davide, m = sm.closed_by_michela;
+      if (d && m) return new Date(d) <= new Date(m) ? { who: 'Davide', at: d } : { who: 'Michela', at: m };
+      if (d) return { who: 'Davide', at: d };
+      if (m) return { who: 'Michela', at: m };
+      return null;
     }
 
+    function isMonthClosed(sm) { return !!sm && (sm.is_settled === 1 || !!closedInfo(sm)); }
     function isClosedMonthYear(my) { return isMonthClosed(appMonths.find(m => m.month_year === my)); }
 
-    function missingConfirmations(sm) {
-      const out = [];
-      if (!(sm && sm.closed_by_davide)) out.push('Davide');
-      if (!(sm && sm.closed_by_michela)) out.push('Michela');
-      return out;
+    // Chi ha chiesto di riaprire il mese (solo se è chiuso), altrimenti null
+    function reopenRequestOf(sm) { return sm && isMonthClosed(sm) && sm.reopen_requested_by ? sm.reopen_requested_by : null; }
+
+    // Il mese più vecchio con una richiesta di riapertura rivolta a me
+    function reopenRequestForMe() {
+      const list = appMonths.filter(m => { const r = reopenRequestOf(m); return r && r !== authUser; }).map(m => m.month_year).sort();
+      return list.length ? list[0] : null;
     }
 
     // Il mese passato più vecchio ancora aperto: blocca l'inserimento nei mesi successivi
@@ -1115,28 +1163,32 @@
     function insertBlockReason(my) {
       if (!closureSchemaOk) return null;
       if (isClosedMonthYear(my)) {
-        return `Il mese di ${formatMonthYear(my)} è chiuso: per aggiungere o eliminare spese va prima riaperto.`;
+        return `Il mese di ${formatMonthYear(my)} è chiuso: per aggiungere o eliminare spese va prima riaperto (serve il consenso dell'altro).`;
       }
       const bm = blockingMonthYear();
       if (bm && my > bm) {
-        return `Prima di inserire spese in ${formatMonthYear(my)} devi chiudere il mese di ${formatMonthYear(bm)}: Davide e Michela devono confermare entrambi che è chiuso e che tutte le spese sono state inserite.`;
+        return `Prima di inserire spese in ${formatMonthYear(my)} devi chiudere il mese di ${formatMonthYear(bm)}: basta che uno di voi due confermi che è chiuso e che tutte le spese sono state inserite.`;
       }
       return null;
     }
 
-    // Mese per cui chiedere la conferma all'utente attivo (null = niente da chiedere)
+    // Mese per cui chiedere la chiusura (null = niente da chiedere)
     function closurePromptTarget() {
       if (!closureSchemaOk) return null;
       const candidate = blockingMonthYear() || (isLastDayOfMonth(todayLocal()) ? currentMonthYear() : null);
       if (!candidate) return null;
       const sm = appMonths.find(m => m.month_year === candidate);
-      if (!sm || isMonthClosed(sm) || sm[userCol(authUser)]) return null;
+      if (!sm || isMonthClosed(sm)) return null;
       return candidate;
     }
 
-    // Notifica all'avvio, solo dall'ultimo giorno del mese ai primi 5 del mese successivo
+    function anyModalOpen() {
+      return ['closeMonthModal', 'reopenModal'].some(id => !document.getElementById(id).classList.contains('hidden'));
+    }
+
+    // Notifica di chiusura: solo dall'ultimo giorno del mese ai primi 5 del mese successivo
     function maybePromptClosure() {
-      if (closePromptShown || !inCloseWindow()) return;
+      if (closePromptShown || !inCloseWindow() || anyModalOpen()) return;
       const target = closurePromptTarget();
       if (target) {
         closePromptShown = true;
@@ -1144,11 +1196,23 @@
       }
     }
 
-    // Rilegge dal database lo stato di chiusura/saldo: l'altro genitore può aver confermato nel frattempo
+    // Notifica di richiesta di riapertura ricevuta dall'altro (una sola volta per richiesta)
+    function maybePromptReopen() {
+      const my = reopenRequestForMe();
+      if (!my || anyModalOpen()) return false;
+      const sm = appMonths.find(m => m.month_year === my);
+      const key = my + '|' + sm.reopen_requested_at;
+      if (reopenPromptSeen[key]) return false;
+      reopenPromptSeen[key] = true;
+      openReopenModal(my);
+      return true;
+    }
+
+    // Rilegge dal database chiusure e richieste: l'altro può aver chiuso, chiesto o risposto nel frattempo
     async function refreshClosureState() {
       if (!sbClient || !closureSchemaOk) return;
       try {
-        const { data, error } = await sbClient.from('monthly_settlements').select('month_year,is_settled,settled_at,closed_by_davide,closed_by_michela');
+        const { data, error } = await sbClient.from('monthly_settlements').select(CLOSURE_COLUMNS);
         if (error) throw error;
         (data || []).forEach(r => {
           const sm = appMonths.find(m => m.month_year === r.month_year);
@@ -1158,58 +1222,104 @@
         appMonths.sort((a, b) => b.month_year.localeCompare(a.month_year));
       } catch (e) {
         console.warn('Refresh closure state error:', e);
+        return;
       }
+      // Una mia richiesta non c'è più: l'altro ha risposto
+      const nowMine = new Set(appMonths.filter(m => m.reopen_requested_by === authUser).map(m => m.month_year));
+      const notices = [];
+      trackedMyRequests.forEach(my => {
+        if (nowMine.has(my)) return;
+        notices.push(isClosedMonthYear(my)
+          ? `❌ ${otherUser(authUser)} ha rifiutato di riaprire il mese di ${formatMonthYear(my)}: resta chiuso.`
+          : `✅ ${otherUser(authUser)} ha acconsentito: il mese di ${formatMonthYear(my)} è stato riaperto.`);
+      });
+      trackedMyRequests = nowMine;
+      if (notices.length) alert(notices.join('\n'));
     }
 
-    function closureChips(sm) {
-      const chip = (name, ts) => ts
-        ? `<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ ${name} · ${new Date(ts).toLocaleDateString('it-IT')}</span>`
-        : `<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">⏳ ${name}: non ancora</span>`;
-      return chip('Davide', sm && sm.closed_by_davide) + chip('Michela', sm && sm.closed_by_michela);
+    function closureSignature() {
+      return JSON.stringify(appMonths.map(m => [m.month_year, m.is_settled, m.closed_by_davide, m.closed_by_michela, m.reopen_requested_by, m.reopen_requested_at]));
+    }
+
+    async function pollClosureState() {
+      if (!sbClient || !closureSchemaOk || !authUser) return;
+      const before = closureSignature();
+      await refreshClosureState();
+      if (before !== closureSignature()) {
+        initMonthDropdown();
+        loadMonthData(currentMonth);
+      }
+      maybePromptReopen();
+    }
+
+    // Controllo periodico e al ritorno sulla scheda: la notifica dell'altro arriva senza ricaricare
+    function startClosurePolling() {
+      if (closurePollTimer || !closureSchemaOk) return;
+      closurePollTimer = setInterval(pollClosureState, 60000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) pollClosureState(); });
     }
 
     function renderClosureUi() {
       const warn = document.getElementById('closeSchemaWarning');
       const banner = document.getElementById('closeBlockBanner');
+      const reopenBanner = document.getElementById('reopenBanner');
       const card = document.getElementById('monthCloseCard');
       warn.classList.toggle('hidden', closureSchemaOk);
       if (!closureSchemaOk) {
         banner.classList.add('hidden');
+        reopenBanner.classList.add('hidden');
         card.classList.add('hidden');
         return;
       }
 
       const bm = blockingMonthYear();
       if (bm) {
-        const miss = missingConfirmations(appMonths.find(m => m.month_year === bm)).join(' e ');
-        document.getElementById('closeBlockText').innerHTML = `🔒 <strong>Nuove spese bloccate:</strong> il mese di ${formatMonthYear(bm)} non è ancora chiuso. Mancano le conferme di: <strong>${miss}</strong>.`;
+        document.getElementById('closeBlockText').innerHTML = `🔒 <strong>Nuove spese bloccate:</strong> il mese di ${formatMonthYear(bm)} non è ancora chiuso. Basta che uno di voi due lo chiuda.`;
         banner.classList.remove('hidden');
       } else {
         banner.classList.add('hidden');
       }
 
+      const rm = reopenRequestForMe();
+      if (rm) {
+        const who = appMonths.find(m => m.month_year === rm).reopen_requested_by;
+        document.getElementById('reopenBannerText').innerHTML = `🔔 <strong>${who}</strong> ha chiesto di riaprire il mese di <strong>${formatMonthYear(rm)}</strong>. Serve il tuo consenso.`;
+        reopenBanner.classList.remove('hidden');
+      } else {
+        reopenBanner.classList.add('hidden');
+      }
+
       const sm = appMonths.find(m => m.month_year === currentMonth);
       if (!sm) { card.classList.add('hidden'); return; }
       const label = formatMonthYear(currentMonth);
-      const closed = isMonthClosed(sm);
-      const settledOnly = closed && !(sm.closed_by_davide && sm.closed_by_michela);
-      const anyConf = !!(sm.closed_by_davide || sm.closed_by_michela);
-      const mine = !!sm[userCol(authUser)];
-      const reopenBtn = anyConf ? `<button onclick="reopenMonthClosure('${currentMonth}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition">↺ Riapri</button>` : '';
+      const info = closedInfo(sm);
+      const req = reopenRequestOf(sm);
       let html;
-      if (closed) {
+      if (isMonthClosed(sm)) {
         card.className = 'rounded-2xl border px-4 py-3 bg-emerald-50 border-emerald-200';
+        const sub = info
+          ? `Chiuso da ${info.who} il ${new Date(info.at).toLocaleDateString('it-IT')}: tutte le spese sono state inserite.`
+          : 'Il mese è saldato, quindi è considerato chiuso.';
+        let action;
+        if (req && req === authUser) {
+          action = `<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">⏳ Richiesta di riapertura inviata a ${otherUser(authUser)}</span>
+            <button onclick="cancelReopenRequest('${currentMonth}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition">Annulla richiesta</button>`;
+        } else if (req) {
+          action = `<button onclick="openReopenModal('${currentMonth}')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition">🔔 Rispondi alla richiesta di ${req}</button>`;
+        } else {
+          action = `<button onclick="requestReopen('${currentMonth}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 transition">↺ Chiedi di riaprire</button>`;
+        }
         html = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div><p class="text-sm font-bold text-emerald-900">🔒 Mese chiuso: ${label}</p>
-          <p class="text-xs text-emerald-800 mt-0.5">${settledOnly ? 'Il mese è saldato, quindi è considerato chiuso. Per modificarlo usa "Riapri Mese" in alto.' : 'Entrambi avete confermato che tutte le spese sono state inserite.'}</p></div>
-          <div class="flex flex-wrap items-center gap-2">${settledOnly ? '' : closureChips(sm)}${reopenBtn}</div></div>`;
+          <p class="text-xs text-emerald-800 mt-0.5">${sub}</p></div>
+          <div class="flex flex-wrap items-center gap-2">${action}</div></div>`;
       } else {
         card.className = 'rounded-2xl border px-4 py-3 bg-white border-slate-200/80 shadow-sm';
         html = `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div><p class="text-sm font-bold text-slate-900">📋 Chiusura del mese: ${label}</p>
-          <p class="text-xs text-slate-500 mt-0.5">Il mese si chiude quando Davide e Michela confermano entrambi che tutte le spese sono state inserite.</p></div>
-          <div class="flex flex-wrap items-center gap-2">${closureChips(sm)}${reopenBtn}
-          ${mine ? '' : `<button onclick="openCloseModal('${currentMonth}')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition">✓ Chiudi il mese</button>`}</div></div>`;
+          <p class="text-xs text-slate-500 mt-0.5">Quando tutte le spese sono state inserite, uno di voi due può chiudere il mese.</p></div>
+          <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openCloseModal('${currentMonth}')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition">✓ Chiudi il mese</button></div></div>`;
       }
       card.innerHTML = html;
       card.classList.remove('hidden');
@@ -1217,27 +1327,33 @@
 
     function openCloseModal(my, reason) {
       if (!my) return;
-      closeModalMonth = my;
       const sm = appMonths.find(m => m.month_year === my) || {};
+      // Se l'altro ha chiesto di riaprire questo mese, prima c'è da rispondere
+      if (reopenRequestOf(sm) && reopenRequestOf(sm) !== authUser) { openReopenModal(my); return; }
+      closeModalMonth = my;
       const label = formatMonthYear(my);
       const closed = isMonthClosed(sm);
-      const settledOnly = closed && !(sm.closed_by_davide && sm.closed_by_michela);
-      const mine = !!sm[userCol(authUser)];
+      const info = closedInfo(sm);
+      const req = reopenRequestOf(sm);
       const bm = blockingMonthYear();
 
       document.getElementById('closeModalTitle').innerText = closed ? `Il mese di ${label} è chiuso` : `Chiudere il mese di ${label}?`;
       let question;
-      if (closed) question = settledOnly ? 'Il mese è segnato come saldato, quindi è considerato chiuso.' : 'Davide e Michela hanno confermato che il mese è chiuso e che tutte le spese sono state inserite.';
-      else if (mine) question = `Hai già confermato. Il mese si chiude quando conferma anche ${missingConfirmations(sm).join(' e ')}.`;
-      else question = `Confermi come ${authUser} che il mese è chiuso e che tutte le spese sono state inserite? Il mese si chiude quando lo confermano entrambi, Davide e Michela.`;
+      if (closed) {
+        question = info
+          ? `Chiuso da ${info.who} il ${new Date(info.at).toLocaleDateString('it-IT')}.`
+          : 'Il mese è segnato come saldato, quindi è considerato chiuso.';
+        question += req ? ` Hai chiesto di riaprirlo: sei in attesa di ${otherUser(authUser)}.` : ' Per modificarlo chiedi di riaprirlo: l\'altro riceve una notifica e deve acconsentire.';
+      } else {
+        question = 'Confermi che il mese è chiuso e che tutte le spese sono state inserite? Basta la conferma di uno di voi due; per riaprirlo poi servirà il consenso dell\'altro.';
+      }
       document.getElementById('closeModalQuestion').innerText = question;
 
       const r = document.getElementById('closeModalReason');
       r.innerText = reason || '';
       r.classList.toggle('hidden', !reason);
-      document.getElementById('closeModalStatus').innerHTML = settledOnly ? '' : closureChips(sm);
-      document.getElementById('btnConfirmClose').classList.toggle('hidden', closed || mine);
-      document.getElementById('btnReopenClose').classList.toggle('hidden', !(sm.closed_by_davide || sm.closed_by_michela));
+      document.getElementById('btnConfirmClose').classList.toggle('hidden', closed);
+      document.getElementById('btnReopenClose').classList.toggle('hidden', !closed || !!req);
       const add = document.getElementById('btnAddToMonth');
       add.classList.toggle('hidden', closed || my !== bm);
       add.innerText = `＋ Devo ancora aggiungere una spesa a ${label}`;
@@ -1248,6 +1364,21 @@
       document.getElementById('closeMonthModal').classList.add('hidden');
     }
 
+    function openReopenModal(my) {
+      if (!my) return;
+      const sm = appMonths.find(m => m.month_year === my);
+      const who = sm && reopenRequestOf(sm);
+      if (!who || who === authUser) return;
+      reopenModalMonth = my;
+      document.getElementById('reopenModalTitle').innerText = `${who} chiede di riaprire ${formatMonthYear(my)}`;
+      document.getElementById('reopenModalText').innerText = `Il mese è chiuso${closedInfo(sm) ? ' da ' + closedInfo(sm).who : ''}. Se acconsenti, si potranno di nuovo aggiungere o eliminare spese e andrà richiuso al termine. Se rifiuti, resta chiuso.`;
+      document.getElementById('reopenModal').classList.remove('hidden');
+    }
+
+    function closeReopenModal() {
+      document.getElementById('reopenModal').classList.add('hidden');
+    }
+
     // Dalla notifica: si può ancora aggiungere una spesa al mese che si sta per chiudere
     function addExpenseToClosingMonth() {
       const my = closeModalMonth;
@@ -1256,52 +1387,72 @@
       openModal(`${my}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`);
     }
 
+    // Scrive sul database e, solo se riesce, aggiorna lo stato locale e l'interfaccia
+    async function writeClosureChange(my, patch, errorLabel) {
+      try {
+        const { error } = await sbClient.from('monthly_settlements').upsert(Object.assign({ month_year: my }, patch));
+        if (error) throw error;
+        await refreshClosureState();
+        initMonthDropdown();
+        loadMonthData(currentMonth);
+        return true;
+      } catch (err) {
+        console.error(err);
+        alert(errorLabel + (err.message || err));
+        return false;
+      }
+    }
+
     async function confirmMonthClosure() {
       const my = closeModalMonth;
       if (!my) return;
       const btn = document.getElementById('btnConfirmClose');
       btn.disabled = true;
       try {
-        // Prima si scrive sul database; lo stato locale cambia solo se il salvataggio riesce
-        const { error } = await sbClient.from('monthly_settlements').upsert({ month_year: my, [userCol(authUser)]: new Date().toISOString() });
-        if (error) throw error;
-        await refreshClosureState();
-        initMonthDropdown();
+        const ok = await writeClosureChange(my, { [userCol(authUser)]: new Date().toISOString() }, 'Impossibile chiudere il mese su Supabase: ');
+        if (!ok) return;
         closeCloseModal();
-        loadMonthData(currentMonth);
-
-        const sm = appMonths.find(m => m.month_year === my);
-        const msg = isMonthClosed(sm)
-          ? `✅ Il mese di ${formatMonthYear(my)} è chiuso: entrambi avete confermato.`
-          : `✅ Conferma registrata. Il mese di ${formatMonthYear(my)} si chiude quando conferma anche ${missingConfirmations(sm).join(' e ')}.`;
+        const msg = `✅ Il mese di ${formatMonthYear(my)} è chiuso. Per riaprirlo servirà chiederlo a ${otherUser(authUser)}, che dovrà acconsentire.`;
         const next = closurePromptTarget();
         if (next) openCloseModal(next, msg);
         else alert(msg);
-      } catch (err) {
-        console.error(err);
-        alert('Impossibile registrare la conferma su Supabase: ' + (err.message || err));
       } finally {
         btn.disabled = false;
       }
     }
 
-    async function reopenMonthClosure(my) {
+    // Chiede all'altro di riaprire un mese chiuso: l'altro riceve la notifica nell'app
+    async function requestReopen(my) {
       if (!my) return;
-      const wasSettled = isClosedMonthYear(my) && (appMonths.find(m => m.month_year === my) || {}).is_settled === 1;
-      if (!confirm(`Riaprire il mese di ${formatMonthYear(my)}? Le conferme di chiusura di Davide e Michela verranno annullate${wasSettled ? ' e il mese non risulterà più saldato' : ''}.`)) return;
-      try {
-        const patch = { month_year: my, closed_by_davide: null, closed_by_michela: null };
-        if (wasSettled) Object.assign(patch, { is_settled: 0, settled_at: null, settled_by: null });
-        const { error } = await sbClient.from('monthly_settlements').upsert(patch);
-        if (error) throw error;
-        await refreshClosureState();
-        initMonthDropdown();
-        closeCloseModal();
-        loadMonthData(currentMonth);
-      } catch (err) {
-        console.error(err);
-        alert('Impossibile riaprire il mese su Supabase: ' + (err.message || err));
-      }
+      const other = otherUser(authUser);
+      if (!confirm(`Chiedere a ${other} di riaprire il mese di ${formatMonthYear(my)}?\n${other} riceverà una notifica nell'app e dovrà acconsentire; fino ad allora il mese resta chiuso.`)) return;
+      const ok = await writeClosureChange(my, { reopen_requested_by: authUser, reopen_requested_at: new Date().toISOString() }, 'Impossibile inviare la richiesta su Supabase: ');
+      if (!ok) return;
+      closeCloseModal();
+      alert(`📨 Richiesta inviata a ${other}. Il mese di ${formatMonthYear(my)} resta chiuso finché ${other} non acconsente.`);
+    }
+
+    async function cancelReopenRequest(my) {
+      trackedMyRequests.delete(my);
+      await writeClosureChange(my, { reopen_requested_by: null, reopen_requested_at: null }, 'Impossibile annullare la richiesta su Supabase: ');
+    }
+
+    // L'altro acconsente: il mese viene riaperto (se era solo "saldato", torna anche non saldato)
+    async function approveReopen(my) {
+      if (!my) return;
+      const patch = { closed_by_davide: null, closed_by_michela: null, reopen_requested_by: null, reopen_requested_at: null };
+      const sm = appMonths.find(m => m.month_year === my);
+      if (sm && sm.is_settled === 1) Object.assign(patch, { is_settled: 0, settled_at: null, settled_by: null });
+      const ok = await writeClosureChange(my, patch, 'Impossibile riaprire il mese su Supabase: ');
+      if (!ok) return;
+      closeReopenModal();
+      alert(`✅ Il mese di ${formatMonthYear(my)} è stato riaperto. Ricordati di richiuderlo a spese inserite.`);
+    }
+
+    async function declineReopen(my) {
+      if (!my) return;
+      const ok = await writeClosureChange(my, { reopen_requested_by: null, reopen_requested_at: null }, 'Impossibile rifiutare la richiesta su Supabase: ');
+      if (ok) closeReopenModal();
     }
 
     function openCloudModal() {
@@ -1642,6 +1793,8 @@
 
     async function toggleMonthSettled() {
       const sm = appMonths.find(m => m.month_year === currentMonth);
+      // Un mese saldato è chiuso: per riaprirlo serve la richiesta all'altro
+      if (sm && sm.is_settled === 1 && closureSchemaOk) { await requestReopen(currentMonth); return; }
       if (sm) {
         const newStatus = sm.is_settled === 1 ? 0 : 1;
         const settledAt = newStatus === 1 ? new Date().toISOString() : null;
